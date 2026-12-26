@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <vector>
 
 namespace iman {
@@ -30,6 +31,11 @@ struct Svf {
             case BandPass:  m0 = 0; m1 = k; m2 = 0; break;
         }
         a1 = 1. / (1. + g * (g + k)); a2 = g * a1; a3 = g * a2;
+    }
+    // Ganancia en dB a la frecuencia f, exacta para dibujar la curva.
+    double response(double f, double sr) const {
+        const std::complex<double> s(0, std::tan(kPi * std::min(f, sr * .4999) / sr) / g);
+        return 20 * std::log10(std::abs(m0 + (m1 * s + m2) / (s * s + k * s + 1.)) + 1e-9);
     }
     double tick(double x, State& s) const {
         const double v3 = x - s.s2, v1 = a1 * s.s1 + a2 * v3, v2 = s.s2 + a2 * s.s1 + a3 * v3;
@@ -152,23 +158,52 @@ struct Band {
     bool on = false; Type type = Type::Bell; Anchor anchor = Anchor::Fixed; int harmonic = 1; Channel channel = Channel::Stereo;
     float freq = 1000, gain = 0, q = 1, dynRange = 0, threshold = -30, attackMs = 5, releaseMs = 120;
 };
-struct Params { std::array<Band, 16> bands; float firmness = .5f, force = 1, outputDb = 0; Mode mode = Mode::Voice; };
+// Frecuencias de una banda para una fundamental dada. Devuelve cuántos filtros usa.
+inline int bandFreqs(const Band& q, double f0, double sibHz, double* fs) {
+    int n = 0;
+    switch (q.anchor) {
+        case Anchor::Fixed: fs[n++] = q.freq; break;
+        case Anchor::Sibilance: fs[n++] = sibHz; break;
+        case Anchor::Harmonic: fs[n++] = f0 * q.harmonic; break;
+        case Anchor::Even: for (int h = 2; h <= 12; h += 2) fs[n++] = f0 * h; break;
+        case Anchor::Odd: for (int h = 3; h <= 13; h += 2) fs[n++] = f0 * h; break;
+        case Anchor::Upper: for (int h = 5; h <= 12; ++h) fs[n++] = f0 * h; break;
+    }
+    if (q.type == Type::Tilt) { fs[1] = fs[0]; n = 2; }
+    return n;
+}
+inline void design(Svf& s, const Band& q, int j, double f, double g, double sr) {
+    using K = Svf::Kind; const double G = f < sr * .45 ? std::clamp(g, -30., 30.) : 0;
+    switch (q.type) {
+        case Type::Bell: s.set(K::Bell, f, q.q, G, sr); break;
+        case Type::LowShelf: s.set(K::LowShelf, f, .7071, G, sr); break;
+        case Type::HighShelf: s.set(K::HighShelf, f, .7071, G, sr); break;
+        case Type::LowCut: s.set(K::HighPass, f, q.q, 0, sr); break;
+        case Type::HighCut: s.set(K::LowPass, f, q.q, 0, sr); break;
+        case Type::Notch: s.set(K::Notch, f, q.q, 0, sr); break;
+        case Type::Tilt: s.set(j ? K::HighShelf : K::LowShelf, f, .7071, j ? G / 2 : -G / 2, sr); break;
+    }
+}
+struct Params { std::array<Band, 16> bands; float firmness = .5f, force = 1, outputDb = 0; int solo = -1; bool matchLoudness = false; Mode mode = Mode::Voice; };
 
 class Engine {
 public:
     static constexpr int kSlots = 8, kStep = 16;
     void prepare(double s) {
         sr = s; for (int m = 0; m < 3; ++m) trackers[m].prepare(sr, (Mode) m);
-        sib.prepare(sr); glide = 1 - std::exp(-kStep / (.004 * sr)); reset();
+        sib.prepare(sr); wSh.set(Svf::HighShelf, 1500, .707, 4, sr); wHp.set(Svf::HighPass, 38, .5, 0, sr); soloF.set(Svf::BandPass, 1000, 1.5, 0, sr); cL = 1 - std::exp(-1 / (1.5 * sr)); glide = 1 - std::exp(-kStep / (.004 * sr)); reset();
     }
-    void reset() { for (auto& t : trackers) t.reset(); sib.reset(); for (auto& b : v) b = {}; step = 0; out = -1; }
+    void reset() { for (auto& t : trackers) t.reset(); sib.reset(); for (auto& b : v) b = {}; step = 0; out = -1; eIn = eOut = inst = 0; soloM = soloS = {}; for (int i = 0; i < 4; ++i) lsh[i] = lhp[i] = {}; }
     // Llamar desde el hilo de audio. La interfaz debe pasar los parámetros sin bloquearlo.
     void setParams(const Params& n) {
+        if (n.matchLoudness != p.matchLoudness) eIn = eOut = inst = 0;
         if (n.mode != p.mode) trackers[(int) n.mode].reset();
         for (int i = 0; i < 16; ++i) { const auto &a = n.bands[i], &b = p.bands[i]; if (a.on != b.on || a.type != b.type || a.anchor != b.anchor || a.channel != b.channel) v[i] = {}; }
         p = n;
     }
     const PitchTracker& pitch() const { return trackers[(int) p.mode]; }
+    const SibilanceTracker& sibilance() const { return sib; }
+    float bandDyn(int i) const { return (float) v[i].dyn; }
     float bandHz(int i) const { return (float) std::exp2(v[i].lf[0]); }
     // key: entrada externa opcional para el seguimiento (sidechain).
     void process(float* L, float* R, int n, const float* key = nullptr) {
@@ -186,53 +221,47 @@ public:
                     if (p.bands[b].channel != Channel::Mid && R) S = z.f[j].tick(S, z.ss[j]);
                 }
             }
+            if (p.matchLoudness) loud(.5 * (l + r), .5 * (l - r), M, S);
+            if (p.solo >= 0) { M = soloF.tick(M, soloM); S = soloF.tick(S, soloS); }
             L[i] = (float) ((M + S) * out); if (R) R[i] = (float) ((M - S) * out);
         }
     }
 private:
-    struct Voice { std::array<Svf, kSlots> f; std::array<Svf::State, kSlots> sm, ss; std::array<double, kSlots> lf{}; Svf det; Svf::State ds; double env = 0, g = 0; int used = 0; bool ready = false; };
+    // Igualar volumen: compara la energía de entrada y salida, pesada como el oído, y corrige despacio.
+    void loud(double m0, double s0, double m1, double s1) {
+        const double in[4] = {m0, s0, m1, s1}; double e[2] = {};
+        for (int i = 0; i < 4; ++i) { const double y = wHp.tick(wSh.tick(in[i], lsh[i]), lhp[i]); e[i / 2] += y * y; }
+        inst += (e[0] - inst) * .0005;
+        if (inst > 1e-6) { eIn += (e[0] - eIn) * cL; eOut += (e[1] - eOut) * cL; }
+    }
+    struct Voice { std::array<Svf, kSlots> f; std::array<Svf::State, kSlots> sm, ss; std::array<double, kSlots> lf{}; Svf det; Svf::State ds; double env = 0, g = 0, dyn = 0; int used = 0; bool ready = false; };
     void detect(int b, double M, double S) {
         auto& z = v[b]; const auto& q = p.bands[b]; const double x = std::abs(z.det.tick(q.channel == Channel::Side ? S : M, z.ds));
         const double c = 1 - std::exp(-1 / ((x > z.env ? q.attackMs : q.releaseMs) * .001 * sr)); z.env += (x - z.env) * c;
     }
     void update() {
-        sib.update(); const double tgt = dbToGain(p.outputDb); out = out < 0 ? tgt : out + (tgt - out) * glide;
+        sib.update(); double tgt = dbToGain(p.outputDb);
+        if (p.matchLoudness && eIn > 1e-9 && eOut > 1e-12) tgt *= std::clamp(std::sqrt(eIn / eOut), .125, 8.); out = out < 0 ? tgt : out + (tgt - out) * glide;
         const double f0 = pitch().hz(p.firmness);
         for (int b = 0; b < 16; ++b) {
             const auto& q = p.bands[b]; auto& z = v[b]; if (!q.on) continue;
-            double fs[kSlots] = {}; int n = 0; double g = q.gain * p.force;
-            switch (q.anchor) {
-                case Anchor::Fixed: fs[n++] = q.freq; break;
-                case Anchor::Sibilance: fs[n++] = sib.hz(); g *= sib.amount(); break;
-                case Anchor::Harmonic: fs[n++] = f0 * q.harmonic; break;
-                case Anchor::Even: for (int h = 2; h <= 12; h += 2) fs[n++] = f0 * h; break;
-                case Anchor::Odd: for (int h = 3; h <= 13; h += 2) fs[n++] = f0 * h; break;
-                case Anchor::Upper: for (int h = 5; h <= 12; ++h) fs[n++] = f0 * h; break;
-            }
+            double fs[kSlots] = {}; const int n = bandFreqs(q, f0, sib.hz(), fs); double g = q.gain * p.force;
+            if (q.anchor == Anchor::Sibilance) g *= sib.amount();
             // antes de oír la primera nota, la banda imantada no hace nada
             const bool idle = fs[0] <= 0; if (idle) { z.used = 0; z.ready = false; continue; }
-            if (q.dynRange != 0) g += q.dynRange * p.force * std::clamp((20 * std::log10(z.env * 1.57 + 1e-9) - q.threshold) / 12, 0., 1.);
-            const bool tilt = q.type == Type::Tilt; if (tilt) { fs[1] = fs[0]; n = 2; }
+            z.dyn = q.dynRange != 0 ? q.dynRange * p.force * std::clamp((20 * std::log10(z.env * 1.57 + 1e-9) - q.threshold) / 12, 0., 1.) : 0; g += z.dyn;
             const bool first = !z.ready; z.g = first && q.anchor == Anchor::Fixed ? g : z.g + (g - z.g) * glide;
             for (int j = 0; j < n; ++j) {
                 const double lf = std::log2(std::max(10., fs[j])); z.lf[j] = first ? lf : z.lf[j] + (lf - z.lf[j]) * glide;
-                const double f = std::exp2(z.lf[j]); const double G = f < sr * .45 ? std::clamp(z.g, -30., 30.) : 0;
-                using K = Svf::Kind; auto& s = z.f[j];
-                switch (q.type) {
-                    case Type::Bell: s.set(K::Bell, f, q.q, G, sr); break;
-                    case Type::LowShelf: s.set(K::LowShelf, f, .7071, G, sr); break;
-                    case Type::HighShelf: s.set(K::HighShelf, f, .7071, G, sr); break;
-                    case Type::LowCut: s.set(K::HighPass, f, q.q, 0, sr); break;
-                    case Type::HighCut: s.set(K::LowPass, f, q.q, 0, sr); break;
-                    case Type::Notch: s.set(K::Notch, f, q.q, 0, sr); break;
-                    case Type::Tilt: s.set(j ? K::HighShelf : K::LowShelf, f, .7071, j ? G / 2 : -G / 2, sr); break;
-                }
+                design(z.f[j], q, j, std::exp2(z.lf[j]), z.g, sr);
             }
             z.used = n; z.ready = true;
+            if (p.solo == b) soloF.set(Svf::BandPass, std::exp2(z.lf[0]), std::max(1.5f, q.q), 0, sr);
             if (q.dynRange != 0) z.det.set(Svf::BandPass, std::exp2(z.lf[0]), std::max(1.f, q.q), 0, sr);
         }
     }
     double sr = 48000, glide = 0, out = -1; int step = 0; Params p;
     std::array<PitchTracker, 3> trackers; SibilanceTracker sib; std::array<Voice, 16> v;
+    Svf wSh, wHp, soloF; Svf::State lsh[4], lhp[4], soloM, soloS; double eIn = 0, eOut = 0, inst = 0, cL = 0;
 };
 } // namespace iman

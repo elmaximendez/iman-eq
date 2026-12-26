@@ -1,0 +1,37 @@
+name: Compilar
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configurar
+        run: cmake -S plugin -B build -A x64 -DIMAN_PRUEBAS=ON
+      - name: Compilar
+        run: cmake --build build --config Release --parallel --target Iman_VST3 ImanPruebas
+      - name: Pruebas del motor
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+          cl /nologo /std:c++17 /O2 /EHsc /utf-8 motor\pruebas.cpp /Fe:pruebas.exe && pruebas.exe
+      - name: Pruebas del plugin
+        shell: pwsh
+        run: |
+          $p = Start-Process build\ImanPruebas_artefacts\Release\ImanPruebas.exe -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Validar con pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip pv
+          $p = Start-Process pv\pluginval.exe -ArgumentList '--strictness-level 8 --validate-in-process --skip-gui-tests --validate build\Iman_artefacts\Release\VST3\Iman.vst3' -PassThru -Wait -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Iman-Windows-VST3
+          path: build/Iman_artefacts/Release/VST3
