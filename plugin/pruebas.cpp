@@ -9,7 +9,7 @@ struct Win : DocumentWindow { Win(Component* c) : DocumentWindow("Iman", Colours
 struct App : JUCEApplication, private Timer, private Thread {
     App() : Thread("audio") {}
     const String getApplicationName() override { return "ImanPruebas"; } const String getApplicationVersion() override { return "1"; }
-    std::unique_ptr<ImanProcessor> p; std::unique_ptr<Win> w; int step = 0; bool bass = false; int bad = 0;
+    std::unique_ptr<ImanProcessor> p; std::unique_ptr<Win> w; int step = 0; bool bass = false, giro = false; int bad = 0;
     void ok(bool c, const char* s) { std::cout << (c ? "OK    " : "MAL   ") << s << std::endl; bad += !c; }
     static AudioBuffer<float> run(ImanProcessor& q, double secs, int blk, bool bass = false) { Voice v; const int n = (int) (secs * 48000); AudioBuffer<float> o(2, n); for (int i = 0; i < n; ++i) { const float x = v.next(bass); o.setSample(0, i, x); o.setSample(1, i, x * .8f); } MidiBuffer m; for (int i = 0; i < n; i += blk) { float* c[] = { o.getWritePointer(0, i), o.getWritePointer(1, i) }; AudioBuffer<float> b(c, 2, jmin(blk, n - i)); q.processBlock(b, m); } return o; }
     static float diff(const AudioBuffer<float>& a, const AudioBuffer<float>& b, int from = 0) { float d = 0; for (int c = 0; c < 2; ++c) for (int i = from; i < a.getNumSamples(); ++i) d = jmax(d, std::abs(a.getSample(c, i) - b.getSample(c, i))); return d; }
@@ -28,10 +28,10 @@ struct App : JUCEApplication, private Timer, private Thread {
     void initialise(const String& a) override {
         if (!a.contains("--ver")) { tests(); std::cout << (bad ? "HAY FALLAS" : "TODO OK") << std::endl; setApplicationReturnValue(bad); quit(); return; }
         p = std::make_unique<ImanProcessor>(); p->setPlayConfigDetails(2, 2, 48000, 512); p->prepareToPlay(48000, 512); const int k = a.fromFirstOccurrenceOf("preset=", false, false).getIntValue(); bass = k == 4; p->loadPreset(k);
-        if (a.contains("chica")) { p->uiW = 980; p->uiH = 600; } auto* e = static_cast<ImanEditor*>(p->createEditor()); w = std::make_unique<Win>(e); if (k > 0) e->select(jmin(1, (int) presets()[(size_t) k].bands.size() - 1)); if (a.contains("melodia")) e->showMelody(true); startThread(); startTimer(a.contains("largo") ? 12000 : 6500);
+        if (a.contains("chica")) { p->uiW = 980; p->uiH = 600; } auto* e = static_cast<ImanEditor*>(p->createEditor()); w = std::make_unique<Win>(e); if (k > 0) e->select(jmin(1, (int) presets()[(size_t) k].bands.size() - 1)); if (a.contains("gira")) { giro = true; }  if (a.contains("melodia")) e->showMelody(true); startThread(); startTimer(a.contains("largo") ? 12000 : 6500);
     }
     void run() override { Voice v; AudioBuffer<float> b(2, 512); MidiBuffer m; double t = Time::getMillisecondCounterHiRes(); while (!threadShouldExit()) { for (int i = 0; i < 512; ++i) { const float x = v.next(bass); b.setSample(0, i, x); b.setSample(1, i, x); } p->processBlock(b, m); t += 512 / 48.; const double d = t - Time::getMillisecondCounterHiRes(); if (d > 0) wait((int) d); } }
-    void timerCallback() override { stopTimer(); std::cout << "gl " << static_cast<ImanEditor*>(w->getContentComponent())->metal.ready.load() << std::endl; ChildProcess c; const auto f = JUCEApplication::getCommandLineParameters().fromFirstOccurrenceOf("salida=", false, false).upToFirstOccurrenceOf(" ", false, false); c.start("import -window root " + f); c.waitForProcessToFinish(8000); quit(); }
+    void timerCallback() override { stopTimer(); if (giro) { giro = false; p->set("fuerza", 1.7f); p->set("firmeza", .1f); p->set(ImanProcessor::id(1, pGain), 14); startTimer(130); return; } std::cout << "gl " << static_cast<ImanEditor*>(w->getContentComponent())->metal.ready.load() << std::endl; ChildProcess c; const auto f = JUCEApplication::getCommandLineParameters().fromFirstOccurrenceOf("salida=", false, false).upToFirstOccurrenceOf(" ", false, false); c.start("import -window root " + f); c.waitForProcessToFinish(8000); quit(); }
     void shutdown() override { stopThread(2000); w.reset(); p.reset(); }
 };
 START_JUCE_APPLICATION(App)

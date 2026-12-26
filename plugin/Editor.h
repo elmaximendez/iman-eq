@@ -22,7 +22,7 @@ struct Look : juce::LookAndFeel_V4 {
     void drawTooltip(juce::Graphics&, const juce::String&, int, int) override;
 };
 
-// Perilla de cromo. Tocar el número permite escribirlo.
+// Esfera de metal líquido. Tocar el número permite escribirlo.
 class Knob : public juce::Slider {
 public:
     Knob(const juce::String& name, const Look&);
@@ -31,7 +31,7 @@ public:
     bool bipolar = false;
 private:
     juce::Rectangle<int> valueArea() const { return getLocalBounds().removeFromBottom(18); }
-    const Look& look; juce::Image chrome; std::unique_ptr<juce::TextEditor> box;
+    const Look& look; juce::Image chrome; double last = 0; float shown = -1, tilt = 0, speed = 0, drawn = -1, drawnTilt = 0; std::unique_ptr<juce::TextEditor> box;
 };
 
 class ImanEditor;

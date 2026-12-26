@@ -43,20 +43,27 @@ void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
 void Look::drawTooltip(Graphics& g, const String& t, int w, int h) { g.fillAll(cream); g.setColour(ink); g.setFont(body(14)); g.drawFittedText(t, 6, 0, w - 12, h, Justification::centred, 4, 1.f); }
 
 //==============================================================================
-// Disco de metal torneado: brillos en cruz que siguen el ángulo, con borde biselado.
-static Image chromeDisc(int n) {
-    Image im(Image::ARGB, n, n, true); Image::BitmapData d(im, Image::BitmapData::writeOnly); const float c = (float) n * .5f;
-    for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
-        const float dx = ((float) x + .5f - c) / c, dy = ((float) y + .5f - c) / c, r = std::sqrt(dx * dx + dy * dy); if (r > 1) continue;
-        const float a = std::atan2(dy, dx); float v; const bool rim = r > .80f;
-        const float lobe = std::pow(std::abs(std::cos(a - (rim ? .9f : -.75f))), 5.f), lobe2 = std::pow(std::abs(std::cos(a - 2.1f)), 14.f);
-        v = rim ? .16f + .62f * jmax(0.f, -dy) + .30f * lobe : .20f + .66f * lobe + .24f * lobe2 + .05f * std::sin(r * 95);
-        if (std::abs(r - .80f) < .025f) v *= .35f;
-        const float warm = rim ? jmax(0.f, -dy) * .22f : .05f * lobe; v = jlimit(0.f, 1.f, v);
-        const float al = jlimit(0.f, 1.f, (1 - r) * c);
-        d.setPixelColour(x, y, Colour::fromFloatRGBA(jmin(1.f, v + warm), v * .95f, v * .92f, al));
+// Esfera de vidrio con metal líquido: el nivel es el valor. Refleja las mismas luces que el metal grande.
+static float ss(float a, float b, float x) { const float t = jlimit(0.f, 1.f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
+struct Rgb { float r, g, b; void add(float R, float G, float B, float k) { r += R * k; g += G * k; b += B * k; } void mix(const Rgb& o, float a) { r += (o.r - r) * a; g += (o.g - g) * a; b += (o.b - b) * a; } };
+static void renderOrb(Image& im, int n, float v, float tilt, float swirl) {
+    if (im.getWidth() != n) im = Image(Image::ARGB, n, n, true);
+    Image::BitmapData d(im, Image::BitmapData::writeOnly); const float c = (float) n * .5f;
+    const bool any = v > .001f; const float lv = .82f - 1.64f * v, hw = std::sqrt(jmax(.0004f, 1 - lv * lv)), sq = .20f * hw, open = 1 - ss(.94f, 1.f, v); // la superficie se ve apenas desde arriba
+    for (int py = 0; py < n; ++py) for (int px = 0; px < n; ++px) {
+        const float x = ((float) px + .5f - c) / c, y = ((float) py + .5f - c) / c, r2 = x * x + y * y; if (r2 >= 1) { d.setPixelColour(px, py, Colours::transparentBlack); continue; }
+        const float r = std::sqrt(r2), z = std::sqrt(1 - r2), up = jmax(0.f, -y), dn = jmax(0.f, y), rim = std::pow(1 - z, 2.6f);
+        Rgb k { .05f, .036f, .036f }; k.add(.75f, .62f, .58f, rim * (.3f + .7f * up)); k.add(.9f, .22f, .12f, rim * dn * .6f); // vidrio
+        if (any) {
+            const float yy = y - lv - tilt * x, e = (x / hw) * (x / hw), arc = std::sqrt(jmax(0.f, 1 - e)), disc = arc * sq, front = yy - disc, a = jlimit(0.f, 1.f, front * c + .5f), top = jlimit(0.f, 1.f, (disc - std::abs(yy)) * c + .5f) * (e < 1 ? 1.f : 0.f);
+            const float u = x * .878f + y * .479f, w = -x * .479f + y * .878f, s = std::sin(2.1f * w + 1.15f * std::sin(1.9f * u + swirl + v * 5) + .9f * z + swirl * .7f + v * 3);
+            const float lum = .10f + .86f * ss(.05f, .75f, s) + .28f * ss(.45f, .95f, -s), vein = .85f * (1 - ss(-.12f, .12f, std::abs(s + .18f) - .10f)); // cromo y veta roja
+            Rgb m { lum, lum * .94f, lum * .91f }; m.mix({ .86f, .20f, .11f }, vein); const float f = 1 - .62f * std::pow(r, 5.f); m.r *= f; m.g *= f; m.b *= f; m.add(1, .9f, .86f, ss(.88f, .97f, r) * dn * .5f); k.mix(m, a);
+            const float t = jlimit(.12f, 1.f, .52f - .40f * x / hw + .25f * yy / sq); k.mix({ t, t * .95f, t * .93f }, top * open); k.add(1, .96f, .94f, std::exp(-front * front * 256) * .55f * jmin(1.f, arc * 2.5f) * open);
+        }
+        k.add(1, 1, 1, ss(.78f, .85f, r) * (1 - ss(.90f, .95f, r)) * ss(.45f, .95f, -y * .85f - x * .5f) * .8f);
+        d.setPixelColour(px, py, Colour::fromFloatRGBA(jmin(1.f, k.r), jmin(1.f, k.g), jmin(1.f, k.b), jlimit(0.f, 1.f, (1 - r) * c)));
     }
-    return im;
 }
 Knob::Knob(const String& name, const Look& l) : Slider(RotaryHorizontalVerticalDrag, NoTextBox), look(l) {
     setName(name); setTitle(name); setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true); setMouseDragSensitivity(220); setWantsKeyboardFocus(true);
@@ -65,13 +72,17 @@ void Knob::paint(Graphics& g) {
     const float al = isEnabled() ? 1.f : .28f; auto r = getLocalBounds(); g.setFont(look.body(14)); g.setColour(dim.withMultipliedAlpha(al)); g.drawText(getName(), r.removeFromTop(18), Justification::centred);
     g.setColour(cream.withMultipliedAlpha(al)); if (box == nullptr) g.drawText(isEnabled() ? getTextFromValue(getValue()) : tx("–"), valueArea(), Justification::centred); r.removeFromBottom(18);
     const float s = (float) jmin(r.getWidth(), r.getHeight()) - 4; const auto k = r.toFloat().withSizeKeepingCentre(s, s); const auto c = k.getCentre();
-    const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f, a = a0 + (float) valueToProportionOfLength(getValue()) * (a1 - a0), rad = s * .5f - 2;
-    Path tr; tr.addCentredArc(c.x, c.y, rad, rad, 0, a0, a1, true); g.setColour(line.withMultipliedAlpha(al)); g.strokePath(tr, PathStrokeType(2.5f, PathStrokeType::curved, PathStrokeType::rounded));
-    if (isEnabled()) { Path v; v.addCentredArc(c.x, c.y, rad, rad, 0, bipolar ? (a0 + a1) * .5f : a0, a, true); g.setColour(red); g.strokePath(v, PathStrokeType(2.5f, PathStrokeType::curved, PathStrokeType::rounded)); }
-    const auto disc = k.reduced(6); const int px = jmax(8, roundToInt(disc.getWidth() * 2)); if (chrome.getWidth() != px) chrome = chromeDisc(px);
-    g.setColour(Colours::black.withAlpha(.5f * al)); g.fillEllipse(disc.translated(0, 3)); g.setOpacity(al); g.drawImage(chrome, disc);
-    Path n; const float dr = disc.getWidth() * .5f; n.addRoundedRectangle(-2.f, -dr * .76f, 4.f, dr * .40f, 1.5f); g.setColour(Colour(0xff17100f).withMultipliedAlpha(al)); g.fillPath(n, AffineTransform::rotation(a).translated(c));
-    if (hasKeyboardFocus(true) && box == nullptr) { g.setColour(cream); g.drawEllipse(k.reduced(1), 1); }
+    const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f, a = a0 + (float) valueToProportionOfLength(getValue()) * (a1 - a0), rad = s * .5f - 5;
+    // el líquido se mueve con el giro y se calma solo
+    const double t = Time::getMillisecondCounterHiRes(); const float dt = jlimit(.001f, .05f, (float) (t - last) * .001f), target = isEnabled() ? (float) valueToProportionOfLength(getValue()) : 0.f; last = t;
+    if (shown < 0) shown = target; const float before = shown; shown += (target - shown) * (1 - std::exp(-dt * 16)); if (std::abs(target - shown) < .0005f) shown = target;
+    speed += ((shown - before) * 26 - tilt * 190 * dt) - speed * 5.5f * dt; tilt = jlimit(-.45f, .45f, tilt + speed * dt * 6); if (std::abs(tilt) + std::abs(speed) < .002f) tilt = speed = 0;
+    // órbita: fina, con el tramo recorrido encendido y una perla de metal en la posición
+    const bool hot = isEnabled() && (isMouseOverOrDragging() || hasKeyboardFocus(true)); Path tr; tr.addCentredArc(c.x, c.y, rad, rad, 0, a0, a1, true); g.setColour(cream.withAlpha((hot ? .34f : .16f) * al)); g.strokePath(tr, PathStrokeType(1.2f));
+    if (isEnabled()) { const float from = bipolar ? (a0 + a1) * .5f : a0; Path v; v.addCentredArc(c.x, c.y, rad, rad, 0, from, a, true); g.setColour(red.withAlpha(.22f)); g.strokePath(v, PathStrokeType(6, PathStrokeType::curved, PathStrokeType::rounded)); g.setColour(Colour(0xffff6a4d)); g.strokePath(v, PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded)); }
+    const auto orb = k.reduced(s * .125f); const int px = jmax(8, roundToInt(orb.getWidth() * 2)); if (px != chrome.getWidth() || std::abs(drawn - shown) > .0008f || std::abs(drawnTilt - tilt) > .002f) { renderOrb(chrome, px, shown, tilt, tilt * 3); drawn = shown; drawnTilt = tilt; }
+    g.setOpacity(al); g.setImageResamplingQuality(Graphics::highResamplingQuality); g.drawImage(chrome, orb);
+    if (isEnabled()) { const auto b = c.getPointOnCircumference(rad, a); const float q = hot ? 5.2f : 4.4f; g.setColour(red.withAlpha(.35f)); g.fillEllipse(Rectangle<float>(q * 3.4f, q * 3.4f).withCentre(b)); g.setGradientFill(ColourGradient(Colours::white, b.x - q * .5f, b.y - q * .7f, Colour(0xff8d7a74), b.x + q * .6f, b.y + q, false)); g.fillEllipse(Rectangle<float>(q * 2, q * 2).withCentre(b)); }
 }
 void Knob::mouseDown(const MouseEvent& e) {
     if (!valueArea().contains(e.getPosition()) || !isEnabled()) { Slider::mouseDown(e); return; }
