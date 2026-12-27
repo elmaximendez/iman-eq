@@ -274,7 +274,7 @@ void ImanEditor::tick() {
         auto blur = [](const float* in, float* o, float sigma) { const int n = jmax(1, (int) (sigma * 2.6f)); std::vector<float> w((size_t) n + 1); float t = 0; for (int j = 0; j <= n; ++j) { w[(size_t) j] = std::exp(-(float) (j * j) / (2 * sigma * sigma)); t += w[(size_t) j] * (j ? 2.f : 1.f); }
             for (int k = 0; k < Metal::kPts; ++k) { float s = in[k] * w[0]; for (int j = 1; j <= n; ++j) s += (in[jmax(0, k - j)] + in[jmin(Metal::kPts - 1, k + j)]) * w[(size_t) j]; o[k] = s / t; } };
         std::array<float, Metal::kPts> breath; blur(raw.data(), breath.data(), 8);
-        for (int k = 0; k < Metal::kPts; ++k) f.curve[(size_t) k] = jmap(morph, 1 - yOf(jlimit(-26.f, 26.f, curve[(size_t) k])) / H, pool) + breath[(size_t) k] * jmap(morph, .05f, .012f);
+        for (int k = 0; k < Metal::kPts; ++k) f.curve[(size_t) k] = jmap(morph, 1 - yOf(jlimit(-26.f, 26.f, curve[(size_t) k])) / H, pool) + breath[(size_t) k] * (locked ? 0.f : jmap(morph, .05f, .012f));
         for (int r = 1; r < Metal::kRows; ++r) blur(f.curve.data(), f.curve.data() + r * Metal::kPts, 3.f + 5.f * (float) (r - 1));
     }
     ab.setButtonText(proc.slotB ? "B" : "A"); undoB.setEnabled(proc.undo.canUndo()); redoB.setEnabled(proc.undo.canRedo()); card.soloB.setToggleState(proc.solo >= 0, dontSendNotification);
