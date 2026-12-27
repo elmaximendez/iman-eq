@@ -44,45 +44,65 @@ void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
 void Look::drawTooltip(Graphics& g, const String& t, int w, int h) { g.fillAll(cream); g.setColour(ink); g.setFont(body(14)); g.drawFittedText(t, 6, 0, w - 12, h, Justification::centred, 4, 1.f); }
 
 //==============================================================================
-// Perilla: el número es el imán. Arriba, un abanico de limaduras que se levantan hacia el valor.
-static float ss(float a, float b, float x) { const float t = jlimit(0.f, 1.f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
-
-Knob::Knob(const String& name, const Look& l) : Slider(RotaryHorizontalVerticalDrag, NoTextBox), look(l) {
-    setName(name); setTitle(name); setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true); setMouseDragSensitivity(220); setWantsKeyboardFocus(true);
+Dial::Dial(const String& name, const Look& l) : Slider(RotaryHorizontalVerticalDrag, NoTextBox), look(l) {
+    setName(name); setTitle(name); setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true); setMouseDragSensitivity(240); setWantsKeyboardFocus(true); setMouseCursor(MouseCursor::UpDownResizeCursor);
 }
-void Knob::paint(Graphics& g) {
-    const bool on = isEnabled(), hot = on && (isMouseOverOrDragging() || hasKeyboardFocus(true)); const float al = on ? 1.f : .32f, W = (float) getWidth();
-    g.setFont(look.body(14)); g.setColour((hot ? cream : dim).withMultipliedAlpha(al)); g.drawText(getName(), getLocalBounds().removeFromTop(18), Justification::centred);
-    // las limaduras persiguen el valor, se pasan un poco y se calman
-    const double t = Time::getMillisecondCounterHiRes(); const float dt = jlimit(.001f, .05f, (float) (t - last) * .001f), target = (float) valueToProportionOfLength(getValue()); last = t;
-    if (shown < 0) shown = target; const int steps = 1 + (int) (dt / .008f); const float h = dt / (float) steps;
-    for (int i = 0; i < steps; ++i) { speed += ((target - shown) * 420 - speed * 26) * h; shown += speed * h; }
-    if (std::abs(target - shown) < .0006f && std::abs(speed) < .01f) { shown = target; speed = 0; }
-    const float at = jlimit(0.f, 1.f, shown), r0 = 21; const Point<float> c(W * .5f, 71); constexpr int n = 31; const float a0 = MathConstants<float>::pi * -.46f, span = MathConstants<float>::pi * .92f;
-    const float reach = 12 * (1 - .35f * ss(.3f, .5f, std::abs(at - .5f)));
-    for (int i = 0; i < n; ++i) {
-        const float u = (float) i / (float) (n - 1), df = u - at, near = on ? std::exp(-df * df * 150) : 0.f, a = a0 + span * u, lean = on ? jlimit(-.3f, .3f, df * 2.2f) * std::exp(-df * df * 40) : 0.f;
-        const bool lit = on && (bipolar ? (u - .5f) * (u - at) <= 0 : u <= at); const auto p = c.getPointOnCircumference(r0, a);
-        g.setColour(near > .3f ? cream : lit ? Colour(0xffff5a3d) : Colour(hot ? 0xff8b726a : 0xff6d5750).withMultipliedAlpha(al));
-        Path l; l.startNewSubPath(p); l.lineTo(p.getPointOnCircumference(5 + reach * near, a + lean)); g.strokePath(l, PathStrokeType(1.25f + .35f * near, PathStrokeType::curved, PathStrokeType::rounded));
+void Dial::paint(Graphics& g) {
+    const bool on = isEnabled(), hot = on && (isMouseOverOrDragging() || hasKeyboardFocus(true)); const float W = (float) getWidth(), H = (float) getHeight();
+    const auto fl = look.body(inBar ? 15.f : 13.f), fn = look.number(inBar ? 19.f : 24.f), fu = look.body(12); nameW = inBar ? GlyphArrangement::getStringWidthInt(fl, getName()) + 7 : 0;
+    const float base = inBar ? 21.f : 41.f; g.setFont(fl); g.setColour((hot ? Colours::white : Colour(0xffd3c2bb)).withMultipliedAlpha(on ? 1.f : .75f)); g.drawSingleLineText(getName(), 0, inBar ? (int) base : 12);
+    if (box == nullptr) {
+        const auto [num, unit] = parts(); const float x = (float) nameW, wu = GlyphArrangement::getStringWidth(fu, unit), wn = jmax(1.f, GlyphArrangement::getStringWidth(fn, num)), sx = jmin(1.f, (W - x - 13 - wu) / wn);
+        GlyphArrangement ga; ga.addLineOfText(fn, num, 0, 0); g.setColour((hot ? Colours::white : cream).withMultipliedAlpha(on ? 1.f : .62f)); ga.draw(g, AffineTransform::scale(sx, 1).translated(x, base));
+        g.setFont(fu); g.setColour(dim.withMultipliedAlpha(on ? 1.f : .5f)); g.drawSingleLineText(unit, roundToInt(x + wn * sx + 3), (int) base);
     }
-    if (!on || box != nullptr) return;
-    // número fino y unidad chica, centrados juntos sobre la misma línea de base
-    const auto [num, unit] = parts(); const auto fn = look.number(20), fu = look.body(12); const float wu = GlyphArrangement::getStringWidth(fu, unit), wn = GlyphArrangement::getStringWidth(fn, num), sx = jmin(1.f, (W - 6 - wu) / wn), x = (W - wn * sx - 3 - wu) * .5f, base = 99;
-    GlyphArrangement ga; ga.addLineOfText(fn, num, 0, 0); g.setColour(hot ? Colours::white : cream); ga.draw(g, AffineTransform::scale(sx, 1).translated(x, base));
-    g.setFont(fu); g.setColour(dim); g.drawSingleLineText(unit, roundToInt(x + wn * sx + 3), (int) base);
+    if (!on) return;
+    const float y = H - 5, w = W - 10, v = (float) valueToProportionOfLength(getValue()), from = bipolar ? .5f : 0.f;
+    g.setColour(cream.withAlpha(hot ? .42f : .24f)); g.fillRect(0.f, y - .75f, w, 1.5f);
+    g.setColour(Colour(0xffff5a3d)); g.fillRect(jmin(from, v) * w, y - 1.25f, std::abs(v - from) * w, 2.5f);
+    g.setColour(hot ? Colours::white : cream); g.fillRoundedRectangle(v * (w - 3), y - (hot ? 5.f : 4.f), 3, hot ? 10.f : 8.f, 1.5f);
 }
-std::pair<String, String> Knob::parts() {
-    const auto s = getTextFromValue(getValue()); const auto num = s.retainCharacters("0123456789,.+-" + tx("−")); return { num, s.removeCharacters("0123456789,.+-" + tx("−")).trim() };
+std::pair<String, String> Dial::parts() {
+    const auto s = !isEnabled() ? (live.isEmpty() ? tx("–") : live) : getTextFromValue(getValue()); if (s == tx("–")) return { s, {} }; const auto num = s.retainCharacters("0123456789,.+-" + tx("−")); return { num, s.removeCharacters("0123456789,.+-" + tx("−")).trim() };
 }
 // Arrastrar en cualquier parte mueve el valor; un clic sin arrastrar sobre el número permite escribirlo.
-void Knob::mouseUp(const MouseEvent& e) {
+void Dial::mouseUp(const MouseEvent& e) {
     Slider::mouseUp(e); if (!isEnabled() || e.mouseWasDraggedSinceMouseDown() || e.mods.isAnyModifierKeyDown() || e.mods.isPopupMenu() || !valueArea().contains(e.getPosition())) return;
-    box = std::make_unique<TextEditor>(); addAndMakeVisible(*box); box->setBounds(valueArea().withHeight(26)); box->setJustification(Justification::centred); box->setFont(look.body(16)); box->setIndents(2, 0);
+    box = std::make_unique<TextEditor>(); addAndMakeVisible(*box); box->setBounds(valueArea().withTrimmedRight(8)); box->setJustification(Justification::centredLeft); box->setFont(look.body(17)); box->setIndents(5, 0);
     box->setText(getTextFromValue(getValue()).retainCharacters("0123456789,.-" + tx("−") + "k"), false); box->selectAll(); box->grabKeyboardFocus(); repaint();
     auto close = [this](bool ok) { if (box == nullptr) return; auto b = std::move(box); if (ok) setValue(getValueFromText(b->getText().replace(tx("−"), "-").replaceCharacter(',', '.')), sendNotificationSync); repaint(); MessageManager::callAsync([k = std::shared_ptr<TextEditor>(std::move(b))] {}); };
     box->onReturnKey = [close] { close(true); }; box->onEscapeKey = [close] { close(false); }; box->onFocusLost = [close] { close(true); };
 }
+
+void Shape::paintButton(Graphics& g, bool over, bool down) {
+    const auto r = getLocalBounds().toFloat(); const bool on = getToggleState(); g.setColour(on ? red : cream.withAlpha(down ? .24f : over ? .17f : .08f)); g.fillRoundedRectangle(r, 7);
+    auto y = [this](float x) { switch ((iman::Type) kind) {
+        case iman::Type::Bell: return 1.5f * std::exp(-x * x * 9) - .5f; case iman::Type::LowShelf: return 1.3f / (1 + std::exp(9 * x)) - .5f; case iman::Type::HighShelf: return 1.3f / (1 + std::exp(-9 * x)) - .5f;
+        case iman::Type::LowCut: return .5f - 3.2f * std::pow(jmax(0.f, -x - .05f), 1.6f); case iman::Type::HighCut: return .5f - 3.2f * std::pow(jmax(0.f, x - .05f), 1.6f); case iman::Type::Notch: return .5f - 1.6f * std::exp(-x * x * 40); default: return x * .9f; } };
+    Path p; bool open = false; for (int i = 0; i <= 48; ++i) { const float x = (float) i / 24.f - 1, py = y(x); if (py < -1.1f) continue; const Point<float> q(r.getCentreX() + x * 12, r.getCentreY() - py * 7); open ? p.lineTo(q) : p.startNewSubPath(q); open = true; }
+    g.setColour(on ? ink : cream); g.strokePath(p, PathStrokeType(2, PathStrokeType::curved, PathStrokeType::rounded)); if (hasKeyboardFocus(false)) { g.setColour(cream); g.drawRoundedRectangle(r.reduced(1), 6, 1.5f); }
+}
+
+//==============================================================================
+Card::Card(ImanEditor& e) : freq("Frecuencia", e.look), gain("Ganancia", e.look), q("Ancho", e.look), dyn(tx("Dinámica"), e.look), thr("Umbral", e.look), att("Ataque", e.look), rel("Release", e.look), ed(e) {
+    gain.bipolar = dyn.bipolar = true; for (int i = 0; i < typeNames().size(); ++i) addAndMakeVisible(shapes.add(new Shape(i)));
+    Path x; x.addLineSegment({ 0, 0, 10, 10 }, 1.6f); x.addLineSegment({ 10, 0, 0, 10 }, 1.6f); close.setShape(x, false, true, false); close.setBorderSize(BorderSize<int>(7)); close.setTooltip("Cerrar (Esc)");
+    for (Component* c : std::initializer_list<Component*> { &anchor, &channel, &soloB, &muteB, &del, &close, &freq, &gain, &q, &dyn, &thr, &att, &rel }) addAndMakeVisible(c);
+}
+void Card::paint(Graphics& g) {
+    if (!ed.metal.ready) { g.setColour(ink.withAlpha(.86f)); g.fillRoundedRectangle(getLocalBounds().toFloat(), 16); }
+    g.setColour(cream.withAlpha(isMouseOver() ? .6f : .3f)); g.fillRoundedRectangle(Rectangle<float>((float) getWidth() * .5f - 17, 9, 34, 3.5f), 1.75f);
+}
+void Card::resized() {
+    auto r = getLocalBounds().reduced(16, 0); close.setBounds(getWidth() - 32, 1, 26, 24); r.removeFromTop(26);
+    auto t = r.removeFromTop(34); const int n = shapes.size(), x0 = t.getX(), full = t.getWidth() + 5; for (int i = 0; i < n; ++i) { const int a = full * i / n, b = full * (i + 1) / n; shapes[i]->setBounds(x0 + a, t.getY(), b - a - 5, t.getHeight()); }
+    r.removeFromTop(8); auto c = r.removeFromTop(32); anchor.setBounds(c.removeFromLeft(196)); c.removeFromLeft(8); channel.setBounds(c); r.removeFromTop(12);
+    auto row = [&](std::initializer_list<Dial*> v) { auto l = r.removeFromTop(56); const int k = l.getWidth() / 4; for (auto* x : v) x->setBounds(l.removeFromLeft(k)); r.removeFromTop(8); };
+    row({ &freq, &gain, &q, &dyn }); if (dynamic) row({ &thr, &att, &rel }); r.removeFromTop(2);
+    auto b = r.removeFromTop(32); const int k = (b.getWidth() - 16) / 3; for (auto* x : { &soloB, &muteB, &del }) { x->setBounds(b.removeFromLeft(k)); b.removeFromLeft(8); }
+}
+void Card::mouseDrag(const MouseEvent& e) { pinned = true; drag.dragComponent(this, e, nullptr); ed.clampCard(); }
+void Card::mouseDoubleClick(const MouseEvent&) { pinned = false; ed.placeCard(); } // vuelve sola al lado de su imán
 
 //==============================================================================
 static String noteOf(double f) {
@@ -92,23 +112,25 @@ static String noteOf(double f) {
 static bool flatType(iman::Type t) { return t == iman::Type::LowCut || t == iman::Type::HighCut || t == iman::Type::Notch; }
 
 ImanEditor::ImanEditor(ImanProcessor& p) : AudioProcessorEditor(p), proc(p),
-    freq("Frec.", look), gain("Ganancia", look), q("Ancho", look), dyn(tx("Dinámica"), look), thr("Umbral", look), att("Ataque", look), rel("Release", look), firm("Firmeza", look), force("Fuerza", look), out("Salida", look),
+    firm("Firmeza", look), force("Fuerza", look), out("Salida", look),
     vblank(this, [this] { tick(); }) {
     setLookAndFeel(&look); setOpaque(true); t0 = Time::getMillisecondCounterHiRes();
     addAndMakeVisible(stage);
-    for (auto* k : { &gain, &dyn, &out }) k->bipolar = true;
+    out.bipolar = true; for (auto* k : { &firm, &force, &out }) k->inBar = true;
     for (Component* c : std::initializer_list<Component*> { &preset, &ab, &undoB, &redoB, &viewC, &viewM, &original }) { c->getProperties().set("rojo", true); if (auto* x = dynamic_cast<ComboBox*>(c)) x->setColour(ComboBox::textColourId, ink); stage.addAndMakeVisible(c); }
-    for (Component* c : std::initializer_list<Component*> { &anchor, &type, &channel, &soloB, &muteB, &del, &freq, &gain, &q, &dyn, &thr, &att, &rel, &mode, &side, &match, &firm, &force, &out }) stage.addAndMakeVisible(c);
+    for (Component* c : std::initializer_list<Component*> { &mode, &side, &match, &firm, &force, &out, &card }) stage.addAndMakeVisible(c);
 
     for (int i = 0; i < (int) presets().size(); ++i) preset.addItem(tx(presets()[(size_t) i].name), i + 1);
     preset.setTextWhenNothingSelected("Presets"); preset.onChange = [this] { const int i = preset.getSelectedId(); if (i > 0) { proc.loadPreset(i - 1); select(i == 1 ? -1 : jmin(1, (int) presets()[(size_t) i - 1].bands.size() - 1)); } };
-    anchor.addItemList(anchorNames(), 1); type.addItemList(typeNames(), 1); channel.addItemList(channelNames(), 1); mode.addItemList({ "Voz", "Bajo y 808", "Instrumento" }, 1);
-    anchor.setTooltip("A qué se imanta la banda"); anchor.setTooltip(tx("A qué se imanta la banda")); type.setTooltip("Tipo de filtro"); channel.setTooltip(tx("Estéreo, centro o costados")); mode.setTooltip(tx("Qué tipo de sonido tiene que seguir"));
+    card.anchor.addItemList(anchorNames(), 1); card.channel.addItemList(channelNames(), 1); mode.addItemList({ "Voz", "Bajo y 808", "Instrumento" }, 1);
+    card.anchor.setTooltip(tx("A qué se imanta la banda")); card.channel.setTooltip(tx("Estéreo, centro o costados")); mode.setTooltip(tx("Qué tipo de sonido tiene que seguir"));
     side.setTooltip(tx("Seguir la nota de la entrada sidechain")); match.setTooltip(tx("Igualar volumen: corrige despacio la salida para que suene tan fuerte como la entrada. Para comparar; apagalo antes de exportar.")); firm.setTooltip(tx("0 %: sigue hasta el vibrato. 100 %: se mueve solo cuando cambia la nota")); force.setTooltip("Multiplica la ganancia de todas las bandas"); original.setTooltip("Escuchar sin el ecualizador");
     ab.onClick = [this] { proc.swapAB(); select(-1); }; undoB.onClick = [this] { proc.undo.undo(); }; redoB.onClick = [this] { proc.undo.redo(); };
     viewC.onClick = [this] { showMelody(false); }; viewM.onClick = [this] { showMelody(true); }; viewC.setToggleState(true, dontSendNotification);
-    soloB.onClick = [this] { proc.solo = proc.solo == selected ? -1 : selected; }; del.onClick = [this] { if (selected >= 0) { proc.undo.beginNewTransaction(); proc.set(ImanProcessor::id(selected, pOn), 0); select(-1); } };
-    for (auto* b : { &muteB, &match, &side, &original }) b->setClickingTogglesState(true);
+    for (auto* x : card.shapes) x->onClick = [this, x] { if (selected >= 0) { proc.undo.beginNewTransaction(); proc.set(ImanProcessor::id(selected, pType), (float) x->kind); } };
+    card.close.onClick = [this] { select(-1); };
+    card.soloB.onClick = [this] { proc.solo = proc.solo == selected ? -1 : selected; }; card.del.onClick = [this] { if (selected >= 0) { proc.undo.beginNewTransaction(); proc.set(ImanProcessor::id(selected, pOn), 0); select(-1); } };
+    for (auto* b : { &card.muteB, &match, &side, &original }) b->setClickingTogglesState(true);
     auto& s = proc.state; mainS.push_back(std::make_unique<SA>(s, "firmeza", firm)); mainS.push_back(std::make_unique<SA>(s, "fuerza", force)); mainS.push_back(std::make_unique<SA>(s, "salida", out));
     mainC.push_back(std::make_unique<CA>(s, "modo", mode)); mainB.push_back(std::make_unique<BA>(s, "igualar", match)); mainB.push_back(std::make_unique<BA>(s, "sidechain", side)); mainB.push_back(std::make_unique<BA>(s, "bypass", original));
 
@@ -129,30 +151,38 @@ void ImanEditor::select(int b) {
     bandS.clear(); bandC.clear(); bandB.clear(); if (proc.solo >= 0) proc.solo = b; selected = b; lastType = -1;
     if (b >= 0) {
         auto& s = proc.state; auto id = [b](BandParam p) { return ImanProcessor::id(b, p); };
-        bandC.push_back(std::make_unique<CA>(s, id(pAnchor), anchor)); bandC.push_back(std::make_unique<CA>(s, id(pType), type)); bandC.push_back(std::make_unique<CA>(s, id(pChannel), channel)); bandB.push_back(std::make_unique<BA>(s, id(pMute), muteB));
-        for (auto [k, p] : std::initializer_list<std::pair<Knob*, BandParam>> { { &freq, pFreq }, { &gain, pGain }, { &q, pQ }, { &dyn, pDyn }, { &thr, pThr }, { &att, pAtt }, { &rel, pRel } }) {
+        bandC.push_back(std::make_unique<CA>(s, id(pAnchor), card.anchor)); bandC.push_back(std::make_unique<CA>(s, id(pChannel), card.channel)); bandB.push_back(std::make_unique<BA>(s, id(pMute), card.muteB));
+        for (auto [k, p] : std::initializer_list<std::pair<Dial*, BandParam>> { { &card.freq, pFreq }, { &card.gain, pGain }, { &card.q, pQ }, { &card.dyn, pDyn }, { &card.thr, pThr }, { &card.att, pAtt }, { &card.rel, pRel } }) {
             bandS.push_back(std::make_unique<SA>(s, id(p), *k)); if (auto* a = s.getParameter(id(p))) k->setDoubleClickReturnValue(true, a->convertFrom0to1(a->getDefaultValue()));
         }
+        lastType = (int) proc.get(b, pType); lastAnchor = (int) proc.get(b, pAnchor); lastDyn = std::abs(proc.get(b, pDyn)) > .01f;
     }
-    updateBandUI();
+    updateBandUI(); placeCard();
 }
 void ImanEditor::updateBandUI() {
-    const bool has = selected >= 0; for (Component* c : std::initializer_list<Component*> { &anchor, &type, &channel, &soloB, &muteB, &del, &freq, &gain, &q, &dyn, &thr, &att, &rel }) c->setVisible(has);
-    if (!has) return;
-    const auto t = (iman::Type) lastType; const bool flat = flatType(t), d = lastDyn != 0 && !flat;
-    freq.setEnabled(lastAnchor == 0); gain.setEnabled(!flat); dyn.setEnabled(!flat); q.setEnabled(t == iman::Type::Bell || flat); for (auto* k : { &thr, &att, &rel }) k->setEnabled(d);
-    for (auto* k : { &freq, &gain, &q, &dyn, &thr, &att, &rel }) k->repaint();
+    card.setVisible(selected >= 0); if (selected < 0) return;
+    const auto t = (iman::Type) lastType; const bool flat = flatType(t); for (auto* x : card.shapes) x->setToggleState(x->kind == lastType, dontSendNotification);
+    card.freq.setEnabled(lastAnchor == 0); card.gain.setEnabled(!flat); card.dyn.setEnabled(!flat); card.q.setEnabled(t == iman::Type::Bell || flat);
+    // si aparece la fila de dinámica, la ventana crece hacia abajo sin moverse de donde está
+    card.dynamic = lastDyn != 0 && !flat; for (auto* v : { &card.thr, &card.att, &card.rel }) v->setVisible(card.dynamic); card.setSize(Card::kW, card.fullHeight()); clampCard();
+}
+void ImanEditor::clampCard() { if (getWidth() > 0) card.setTopLeftPosition(jlimit(8, jmax(8, getWidth() - card.getWidth() - 8), card.getX()), jlimit(52, jmax(52, (int) panelTop() - 40 - card.getHeight()), card.getY())); }
+// Al lado del imán elegido y por encima de la curva. Después se queda quieta, aunque la banda siga la melodía.
+void ImanEditor::placeCard() {
+    if (selected < 0 || getWidth() == 0) return; if (card.pinned) { clampCard(); return; }
+    params = proc.readParams(); double fs[iman::Engine::kSlots]; freqsFor(selected, fs); const float x = xOf(fs[0]), w = (float) Card::kW, gap = params.bands[(size_t) selected].anchor == iman::Anchor::Fixed ? 40.f : 100.f; // las imantadas se mueven con la nota: más aire
+    const float left = x + gap + w < (float) getWidth() - 8 ? x + gap : jmax(8.f, x - gap - w);
+    float y = yOf(0); for (int k = 0; k < Metal::kPts; ++k) { const float px = (float) k / (Metal::kPts - 1) * (float) getWidth(); if (px > left && px < left + w) y = jmin(y, yOf(curve[(size_t) k])); }
+    card.setTopLeftPosition(roundToInt(left), roundToInt(y) - 18 - card.getHeight()); clampCard();
 }
 void ImanEditor::resized() {
     stage.setBounds(getLocalBounds()); proc.uiW = getWidth(); proc.uiH = getHeight(); metal.width = getWidth(); metal.height = getHeight();
     auto h = Rectangle<int>(20, 13, getWidth() - 40, 32); h.removeFromLeft(122);
     auto put = [&](Component& c, int w) { c.setBounds(h.removeFromLeft(w)); h.removeFromLeft(6); }; put(preset, 158); put(ab, 36); put(undoB, 84); put(redoB, 84);
     auto putR = [&](Component& c, int w) { c.setBounds(h.removeFromRight(w)); h.removeFromRight(6); }; putR(original, 82); h.removeFromRight(10); putR(viewM, 84); putR(viewC, 72);
-    auto p = Rectangle<int>(20, (int) panelTop() + 26, getWidth() - 40, 130); const float k = (float) p.getWidth() / 1080.f; auto w = [k](int v) { return roundToInt((float) v * k); };
-    auto col = [](Rectangle<int> r, std::initializer_list<Component*> c) { const int hh = 34, gap = (r.getHeight() - 3 * hh) / 2; for (auto* x : c) { x->setBounds(r.removeFromTop(hh)); r.removeFromTop(gap); } };
-    auto knob = [&](Knob& c) { c.setBounds(p.removeFromLeft(w(70)).withSizeKeepingCentre(w(70), 122)); };
-    col(p.removeFromLeft(w(150)), { &anchor, &type, &channel }); p.removeFromLeft(w(8)); for (auto* c : { &freq, &gain, &q, &dyn, &thr, &att, &rel }) knob(*c); p.removeFromLeft(w(8)); col(p.removeFromLeft(w(74)), { &soloB, &muteB, &del });
-    p.removeFromLeft(w(34)); for (auto* c : { &firm, &force, &out }) knob(*c); col(p.withTrimmedLeft(w(8)), { &mode, &side, &match }); drawNote();
+    auto p = Rectangle<int>(20, getHeight() - 46, getWidth() - 40, 34); mode.setBounds(p.removeFromLeft(132)); p.removeFromLeft(8); side.setBounds(p.removeFromLeft(96)); match.setBounds(p.removeFromRight(80)); p.removeFromRight(18);
+    for (auto* v : { &out, &force, &firm }) { v->setBounds(p.removeFromRight(126)); p.removeFromRight(14); }
+    placeCard(); drawNote();
 }
 void ImanEditor::drawNote() {
     Image im(Image::ARGB, 1024, 256, true); { Graphics g(im); g.setColour(Colours::white); g.setFont(look.big(250)); g.drawText(noteName, 0, 0, 1024, 256, Justification::centredLeft, false); }
@@ -195,7 +225,7 @@ void ImanEditor::tick() {
     }
     noteAlpha += ((voiced ? 1.f : .4f) - noteAlpha) * .15f; if (f0 > 0) { const auto n = noteOf(f0); if (n != noteName) { noteName = n; drawNote(); } }
     {
-        const ScopedLock l(metal.lock); auto& f = metal.next; f.time = (float) std::fmod((ms - t0) * .001, 6000.); f.floor = 1 - panelTop() / H; f.noteAlpha = melody ? 0.f : noteAlpha;
+        const ScopedLock l(metal.lock); auto& f = metal.next; f.time = (float) std::fmod((ms - t0) * .001, 6000.); f.floor = jmap(morph, .03f, .05f); f.glass = card.isVisible() ? card.getBounds().toFloat() : Rectangle<float>(); f.noteAlpha = melody ? 0.f : noteAlpha;
         const float pool = 1 - (panelTop() + 2) / H; morph += ((melody ? 1.f : 0.f) - morph) * .14f; f.grid = 1 - morph; // en Melodía el metal baja hasta el borde del panel
         auto blur = [](const float* in, float* o, float sigma) { const int n = jmax(1, (int) (sigma * 2.6f)); std::vector<float> w((size_t) n + 1); float t = 0; for (int j = 0; j <= n; ++j) { w[(size_t) j] = std::exp(-(float) (j * j) / (2 * sigma * sigma)); t += w[(size_t) j] * (j ? 2.f : 1.f); }
             for (int k = 0; k < Metal::kPts; ++k) { float s = in[k] * w[0]; for (int j = 1; j <= n; ++j) s += (in[jmax(0, k - j)] + in[jmin(Metal::kPts - 1, k + j)]) * w[(size_t) j]; o[k] = s / t; } };
@@ -203,7 +233,9 @@ void ImanEditor::tick() {
         for (int k = 0; k < Metal::kPts; ++k) f.curve[(size_t) k] = jmap(morph, 1 - yOf(jlimit(-26.f, 26.f, curve[(size_t) k])) / H, pool) + breath[(size_t) k] * jmap(morph, .05f, .012f);
         for (int r = 1; r < Metal::kRows; ++r) blur(f.curve.data(), f.curve.data() + r * Metal::kPts, 3.f + 5.f * (float) (r - 1));
     }
-    ab.setButtonText(proc.slotB ? "B" : "A"); undoB.setEnabled(proc.undo.canUndo()); redoB.setEnabled(proc.undo.canRedo()); soloB.setToggleState(proc.solo >= 0, dontSendNotification);
+    ab.setButtonText(proc.slotB ? "B" : "A"); undoB.setEnabled(proc.undo.canUndo()); redoB.setEnabled(proc.undo.canRedo()); card.soloB.setToggleState(proc.solo >= 0, dontSendNotification);
+    if (selected >= 0) { double fs[iman::Engine::kSlots]; freqsFor(selected, fs); card.freq.live = fmtHz(fs[0]); }
+    card.setVisible(selected >= 0 && !(stage.dragging >= 0 && stage.moved)); // mientras arrastrás un imán, la ventana no tapa
     stage.repaint(); metal.context.triggerRepaint();
 }
 
@@ -229,23 +261,26 @@ void Stage::paint(Graphics& g) {
     const float W = (float) getWidth(), top = ed.panelTop(); hits.clear(); marks.clear();
     if (!ed.metal.ready) { g.fillAll(red); Path p; p.startNewSubPath(0, (float) getHeight()); for (int k = 0; k < Metal::kPts; ++k) p.lineTo((float) k / (Metal::kPts - 1) * W, ed.melody ? top : ed.yOf(ed.curve[(size_t) k])); p.lineTo(W, (float) getHeight()); p.closeSubPath(); g.setGradientFill(ColourGradient(Colour(0xff6a5a56), 0, 80, ink, 0, top, false)); g.fillPath(p); }
     g.setColour(ink); g.setFont(ed.look.big(34)); g.drawText(tx("Imán"), 20, 10, 130, 38, Justification::centredLeft, false);
-    if (ed.selected < 0) { g.setFont(ed.look.body(16)); g.setColour(cream); g.drawFittedText(tx("Tocá un número para imantar una banda a ese armónico, o hacé doble clic en el fondo para crear una fija."), Rectangle<int>(20, (int) top + 26, roundToInt(W * .5f), 130), Justification::centredLeft, 3, 1.f); }
-    g.setColour(cream.withAlpha(.14f)); g.fillRect(20.f + (W - 40) * .686f, top + 34, 1.f, 112.f);
+    bool any = false; for (int b = 0; b < kBands; ++b) any |= ed.proc.get(b, pOn) > .5f;
+    if (!any && !ed.melody) { g.setFont(ed.look.body(16)); g.setColour(ink); g.drawFittedText(tx("Tocá un número de abajo para imantar una banda a ese armónico, o hacé doble clic en el fondo para crear una fija."), Rectangle<int>(roundToInt(W) - 400, 66, 380, 70), Justification::topLeft, 3, 1.f); }
+    if (ed.card.isVisible()) g.excludeClipRegion(ed.card.getBounds());
     if (ed.melody) { paintMelody(g); return; }
     const float y0 = ed.yOf(0); g.setColour(Colours::white.withAlpha(.16f)); const float dash[] = { 2, 6 }; g.drawDashedLine({ 0, y0, W, y0 }, dash, 2, 1);
-    g.setFont(ed.look.body(13)); for (int d : { 12, -12 }) { g.setColour(d > 0 ? Colour(0xff5c140a) : dim); g.drawText((d > 0 ? "+" : tx("−")) + String(std::abs(d)) + " dB", roundToInt(W) - 80, roundToInt(ed.yOf(d)) - 9, 66, 18, Justification::centredRight); }
+    g.setFont(ed.look.body(13)); for (int d : { 12, -12 }) { const String t = (d > 0 ? "+" : tx("−")) + String(std::abs(d)) + " dB"; const Rectangle<int> r(roundToInt(W) - 80, roundToInt(ed.yOf(d)) - 9, 66, 18); if (d > 0) { g.setColour(Colour(0xff5c140a)); g.drawText(t, r, Justification::centredRight); } else label(g, t, r, Justification::centredRight); }
     Path c; for (int k = 0; k < Metal::kPts; ++k) { const Point<float> p((float) k / (Metal::kPts - 1) * W, ed.yOf(jlimit(-40.f, 40.f, ed.curve[(size_t) k]))); k ? c.lineTo(p) : c.startNewSubPath(p); }
     g.setColour(Colours::white); g.strokePath(c, PathStrokeType(1.8f, PathStrokeType::curved));
-    g.setColour(dim); for (int f : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) g.drawText(f < 1000 ? String(f) : String(f / 1000) + " k", roundToInt(ed.xOf(f)) - 30, roundToInt(top) - 4, 60, 18, Justification::centred);
+    for (int f : { 50, 100, 200, 500, 1000, 2000, 5000, 10000 }) label(g, f < 1000 ? String(f) : String(f / 1000) + " k", { roundToInt(ed.xOf(f)) - 30, roundToInt(top) - 4, 60, 18 }, Justification::centred);
     if (ed.f0 > 0) { float lx = -99; for (int n = 1; n <= 12; ++n) { const float x = ed.xOf(ed.f0 * (float) n); if (x > W - 14) break; if (x - lx < 25) continue; lx = x; const Point<float> p(x, top - 22); bool used = false; for (auto& b : ed.params.bands) if (b.on) { using A = iman::Anchor; used |= (b.anchor == A::Harmonic && b.harmonic == n) || (b.anchor == A::Even && n % 2 == 0) || (b.anchor == A::Odd && n % 2 && n > 1) || (b.anchor == A::Upper && n >= 5); }
         const float al = ed.voiced ? 1.f : .5f; g.setColour((used ? red : cream).withAlpha(al)); g.fillEllipse(Rectangle<float>(23, 23).withCentre(p)); g.setColour(ink); g.setFont(ed.look.body(14)); g.drawText(String(n), Rectangle<float>(24, 24).withCentre(p), Justification::centred, false); marks.push_back({ n, p }); } }
     auto one = [&](int b) { if (ed.proc.get(b, pOn) < .5f) return; const auto& q = ed.params.bands[(size_t) b]; double fs[iman::Engine::kSlots]; const int n = ed.freqsFor(b, fs); const float gn = flatType(q.type) ? 0 : jlimit(-24.f, 24.f, q.gain * ed.params.force);
         for (int j = n; --j >= 0;) { if (q.type == iman::Type::Tilt && j) continue; const Point<float> p(ed.xOf(fs[j]), ed.yOf(gn)); if (p.x > W || p.x < 0) continue; const bool off = ed.proc.get(b, pMute) > .5f; if (j) { const float r = b == ed.selected ? 6.f : 4.5f; g.setColour(Colours::white.withAlpha(off ? .4f : 1.f)); g.fillEllipse(Rectangle<float>(r * 2, r * 2).withCentre(p)); hits.push_back({ b, p }); } else handle(g, b, p, q.anchor != iman::Anchor::Fixed, gn >= 0, off); } };
     for (int b = 0; b < kBands; ++b) if (b != ed.selected) one(b); if (ed.selected >= 0) one(ed.selected);
-    const int h = dragging >= 0 ? dragging : hover; if (h >= 0) for (auto& z : hits) if (z.id == h) {
+    const int h = dragging >= 0 ? dragging : hover; if (h >= 0 && !(h == ed.selected && ed.card.isVisible())) for (auto& z : hits) if (z.id == h) {
         const auto& q = ed.params.bands[(size_t) h]; double fs[iman::Engine::kSlots]; ed.freqsFor(h, fs); const String s = (q.anchor == iman::Anchor::Fixed ? String() : anchorNames()[(int) ed.proc.get(h, pAnchor)] + tx(" · ")) + fmtHz(fs[0]) + (flatType(q.type) ? String() : tx(" · ") + fmtDb(q.gain));
         const auto f = ed.look.body(15); const float w = GlyphArrangement::getStringWidth(f, s) + 22; Rectangle<float> r(w, 30); r = r.withCentre({ jlimit(w / 2 + 8, W - w / 2 - 8, z.at.x), z.at.y > 110 ? z.at.y - 42 : z.at.y + 42 }); g.setColour(cream); g.fillRoundedRectangle(r, 7); g.setColour(ink); g.setFont(f); g.drawText(s, r, Justification::centred, false); break; }
 }
+// Texto sobre el metal: con un halo oscuro para que se lea también encima de los brillos.
+void Stage::label(Graphics& g, const String& t, Rectangle<int> r, Justification j) { g.setColour(ink.withAlpha(.5f)); for (auto [x, y] : std::initializer_list<std::pair<int, int>> { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }, { 1, 1 }, { -1, -1 } }) g.drawText(t, r.translated(x, y), j); g.setColour(Colour(0xffe6d6cf)); g.drawText(t, r, j); }
 void Stage::paintMelody(Graphics& g) {
     const float W = (float) getWidth(), t = 60, bot = ed.panelTop() - 6, Hh = bot - t; const float cw = W / (float) ImanEditor::kCols; const int n = ImanEditor::kCols, p = ed.histPos;
     auto Y = [&](double f) { return bot - Hh * (float) (std::log(f / ed.lo) / std::log(ed.hi / ed.lo)); };
@@ -268,7 +303,7 @@ void Stage::mouseDown(const MouseEvent& e) {
         for (int b = 0; b < kBands; ++b) if (ed.proc.get(b, pOn) > .5f && (int) ed.proc.get(b, pAnchor) == m) { ed.select(b); return; }
         ed.proc.undo.beginNewTransaction(); if (const int b = ed.proc.addBand(m, iman::Type::Bell, 1000, 4, 4); b >= 0) ed.select(b); return;
     }
-    const int h = nearest(hits, e.position, 26); if (h < 0) return; ed.select(h); dragging = h; moved = false; startGain = ed.proc.get(h, pGain); double fs[iman::Engine::kSlots]; ed.params = ed.proc.readParams(); ed.freqsFor(h, fs); startFreq = (float) fs[0];
+    const int h = nearest(hits, e.position, 26); if (h < 0) { if (e.position.y > 56) ed.select(-1); return; } if (h != ed.selected) ed.select(h); dragging = h; moved = false; startGain = ed.proc.get(h, pGain); double fs[iman::Engine::kSlots]; ed.params = ed.proc.readParams(); ed.freqsFor(h, fs); startFreq = (float) fs[0];
 }
 void Stage::mouseDrag(const MouseEvent& e) {
     if (dragging < 0) return; auto& P = ed.proc; auto par = [&](BandParam p) { return P.state.getParameter(ImanProcessor::id(dragging, p)); }; auto put = [&](BandParam p, float v) { auto* a = par(p); a->setValueNotifyingHost(a->convertTo0to1(v)); };
@@ -276,7 +311,7 @@ void Stage::mouseDrag(const MouseEvent& e) {
     const float fine = e.mods.isShiftDown() ? .2f : 1.f; put(pGain, jlimit(-24.f, 24.f, startGain - (float) e.getDistanceFromDragStartY() / ed.perDb() * fine / jmax(.3f, ed.params.force)));
     const double f = jlimit(20., 20000., ed.fOf(ed.xOf(startFreq) + (float) e.getDistanceFromDragStartX() * fine)); const int a = (int) P.get(dragging, pAnchor); if (a == 0) put(pFreq, (float) f); else if (a <= 12 && ed.f0 > 0) put(pAnchor, (float) jlimit(1, 12, roundToInt(f / ed.f0)));
 }
-void Stage::mouseUp(const MouseEvent&) { if (dragging >= 0 && moved) for (auto p : { pGain, pFreq, pAnchor }) ed.proc.state.getParameter(ImanProcessor::id(dragging, p))->endChangeGesture(); dragging = -1; }
+void Stage::mouseUp(const MouseEvent&) { if (dragging >= 0 && moved) for (auto p : { pGain, pFreq, pAnchor }) ed.proc.state.getParameter(ImanProcessor::id(dragging, p))->endChangeGesture(); const bool was = dragging >= 0 && moved; dragging = -1; moved = false; if (was) ed.placeCard(); }
 void Stage::mouseDoubleClick(const MouseEvent& e) {
     if (ed.melody || e.position.y < 56 || e.position.y > ed.panelTop() - 6 || nearest(marks, e.position, 16) >= 0 || nearest(hits, e.position, 26) >= 0) return;
     ed.proc.undo.beginNewTransaction(); if (const int b = ed.proc.addBand(0, iman::Type::Bell, (float) jlimit(20., 20000., ed.fOf(e.position.x)), jlimit(-18.f, 18.f, std::round(ed.dbOf(e.position.y))), 1.5f); b >= 0) ed.select(b);
@@ -284,6 +319,7 @@ void Stage::mouseDoubleClick(const MouseEvent& e) {
 void Stage::mouseWheelMove(const MouseEvent&, const MouseWheelDetails& w) { if (ed.selected >= 0 && !ed.melody) ed.proc.set(ImanProcessor::id(ed.selected, pQ), jlimit(.3f, 20.f, ed.proc.get(ed.selected, pQ) * std::exp(w.deltaY * 1.2f))); }
 bool Stage::keyPressed(const KeyPress& k) {
     if ((k == KeyPress::deleteKey || k == KeyPress::backspaceKey) && ed.selected >= 0) { ed.proc.undo.beginNewTransaction(); ed.proc.set(ImanProcessor::id(ed.selected, pOn), 0); ed.select(-1); return true; }
+    if (k == KeyPress::escapeKey && ed.selected >= 0) { ed.select(-1); return true; }
     if (k == KeyPress('z', ModifierKeys::commandModifier, 0)) { ed.proc.undo.undo(); return true; } if (k == KeyPress('z', ModifierKeys::commandModifier | ModifierKeys::shiftModifier, 0)) { ed.proc.undo.redo(); return true; }
     return false; // el resto (espacio incluido) sigue de largo hacia el host
 }
