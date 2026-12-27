@@ -67,7 +67,7 @@ bool ImanProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 
 void ImanProcessor::prepareToPlay(double sr, int n) {
     engine.setParams(readParams()); engine.prepare(sr); dry.setSize(2, n); key.assign((size_t) n, 0);
-    wet.reset(sr, .015); wet.setCurrentAndTargetValue(bypass->load() > .5f ? 0.f : 1.f);
+    wet.reset(sr, .015); wet.setCurrentAndTargetValue(dryOnly() ? 0.f : 1.f);
 }
 
 iman::Params ImanProcessor::readParams() const {
@@ -85,7 +85,7 @@ void ImanProcessor::processBlock(AudioBuffer<float>& buf, MidiBuffer&) {
     ScopedNoDenormals nd;
     const int ch = jmin(2, getMainBusNumOutputChannels()), total = buf.getNumSamples(), cap = dry.getNumSamples();
     if (ch == 0 || cap == 0) return;
-    engine.setParams(readParams()); wet.setTargetValue(bypass->load() > .5f ? 0.f : 1.f);
+    engine.setParams(readParams()); wet.setTargetValue(dryOnly() ? 0.f : 1.f);
     const auto* sc = getBus(true, 1); const int scCh = sc != nullptr && sc->isEnabled() && side->load() > .5f ? sc->getNumberOfChannels() : 0;
     for (int at = 0; at < total; at += cap) { // por si el host manda más de lo que avisó
         const int n = jmin(cap, total - at); float* L = buf.getWritePointer(0, at); float* R = ch > 1 ? buf.getWritePointer(1, at) : nullptr;

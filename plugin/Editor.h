@@ -63,6 +63,19 @@ private:
     ImanEditor& ed; juce::ComponentDragger drag;
 };
 
+// Pantalla de activación: una ventana del mismo vidrio, con el metal vivo detrás.
+class Activation : public juce::Component {
+public:
+    explicit Activation(ImanEditor&);
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void refresh(); // copia el estado de la licencia a los controles
+    static constexpr int kW = 456, kH = 262;
+private:
+    void submit();
+    ImanEditor& ed; juce::TextEditor key; juce::TextButton paste { "Pegar" }, go { "Activar" }, buy { tx("Comprar Imán") }; int shown = -1;
+};
+
 class Stage : public juce::Component {
 public:
     explicit Stage(ImanEditor& e) : ed(e) { setWantsKeyboardFocus(true); }
@@ -102,10 +115,10 @@ public:
     float yOf(double db) const { return midY() - (float) db * perDb(); }
     float dbOf(float y) const { return (midY() - y) / perDb(); }
     float panelTop() const { return (float) getHeight() - 84; }
-    void placeCard(); void clampCard();
+    void placeCard(); void clampCard(); void setLocked(bool);
 
-    ImanProcessor& proc; Look look; Metal metal; Stage stage { *this }; Card card { *this };
-    int selected = -1; bool melody = false;
+    ImanProcessor& proc; Look look; Metal metal; Stage stage { *this }; Card card { *this }; Activation activation { *this };
+    int selected = -1; bool melody = false, locked = false;
     // estado de la pantalla
     double sr = 48000; float f0 = 0; bool voiced = false, alive = false; juce::String noteName;
     iman::Params params; std::array<float, kBands> shownGain {};
@@ -122,7 +135,7 @@ private:
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment; using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment; using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     std::vector<std::unique_ptr<SA>> bandS, mainS; std::vector<std::unique_ptr<CA>> bandC, mainC; std::vector<std::unique_ptr<BA>> bandB, mainB;
     juce::dsp::FFT fft { 12 }; std::vector<float> ring, work, window; int ringPos = 0, since = 0; std::vector<float> dbs;
-    juce::uint32 lastBlocks = 0; double lastAlive = 0, t0 = 0; float noteAlpha = .4f, morph = 0; int lastType = -1, lastAnchor = -1, lastDyn = -1, lastMode = -1;
+    juce::uint32 lastBlocks = 0; double lastAlive = 0, t0 = 0; double unlockAt = 0; float pull = .3f; float noteAlpha = .4f, morph = 0; int lastType = -1, lastAnchor = -1, lastDyn = -1, lastMode = -1;
     juce::TooltipWindow tips { &stage, 600 };
     juce::VBlankAttachment vblank;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ImanEditor)

@@ -19,6 +19,12 @@ g++ -std=c++17 -O2 motor/pruebas.cpp -o pruebas && ./pruebas
 
 Cada cambio en `main` compila el plugin. En **Actions**, abrí la última corrida, bajá `Iman-Windows-VST3`, descomprimilo y copiá `Iman.vst3` a `C:\Program Files\Common Files\VST3`.
 
+## Activación
+
+La primera vez, Imán pide la clave que Gumroad genera con la compra. La verifica por internet, cuenta un equipo (3 por clave) y guarda la activación en `%APPDATA%\Phone Studio\Iman\licencia.txt`; después no se vuelve a conectar. Sin activar, el audio pasa sin cambios. Para liberar una clave que llegó al límite, en Gumroad entrá a la venta y tocá **Reset** en **Uses**.
+
+El código está en `plugin/Licencia.cpp`. En Linux hace falta `libcurl4-openssl-dev` para compilar.
+
 ## Compilar
 
 ```bash

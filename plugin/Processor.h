@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Iman.h"
+#include "Licencia.h"
 
 inline juce::String tx(const char* utf8) { return juce::String::fromUTF8(utf8); }
 
@@ -48,6 +49,7 @@ public:
     void swapAB();
     int addBand(int anchor, iman::Type, float freq, float gain, float q); // -1 si no hay lugar
 
+    juce::SharedResourcePointer<License> license; // sin activar, el audio pasa sin cambios
     juce::UndoManager undo;
     juce::AudioProcessorValueTreeState state;
     juce::ValueTree other;
@@ -61,6 +63,7 @@ public:
     std::vector<float> scope = std::vector<float>(1 << 15);
 
 private:
+    bool dryOnly() const { return bypass->load() > .5f || !license->active; }
     std::array<std::array<std::atomic<float>*, numBandParams>, kBands> bandValues;
     std::atomic<float>*firm, *force, *outDb, *mode, *match, *side, *bypass;
     iman::Engine engine;

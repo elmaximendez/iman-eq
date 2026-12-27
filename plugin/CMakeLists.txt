@@ -14,14 +14,14 @@ juce_add_plugin(Iman
     PLUGIN_MANUFACTURER_CODE Phne PLUGIN_CODE Iman
     FORMATS VST3 Standalone VST3_CATEGORIES Fx EQ
     IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE)
-target_sources(Iman PRIVATE Processor.cpp Editor.cpp Metal.cpp)
+target_sources(Iman PRIVATE Processor.cpp Editor.cpp Metal.cpp Licencia.cpp)
 target_include_directories(Iman PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../motor)
-target_compile_definitions(Iman PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_MODAL_LOOPS_PERMITTED=0)
+target_compile_definitions(Iman PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=$<PLATFORM_ID:Linux> JUCE_LOAD_CURL_SYMBOLS_LAZILY=1 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_MODAL_LOOPS_PERMITTED=0)
 if(MSVC)
     target_compile_options(Iman PUBLIC /utf-8)
 endif()
 target_link_libraries(Iman
-    PRIVATE ImanDatos juce::juce_audio_utils juce::juce_dsp juce::juce_opengl
+    PRIVATE ImanDatos juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp juce::juce_opengl
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
 
 if(IMAN_PRUEBAS)
