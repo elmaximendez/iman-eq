@@ -10,6 +10,13 @@ INSTALAR
 4. Abrí tu DAW y buscá plugins nuevos. En FL Studio: Options > Manage plugins > Find installed plugins.
 5. Imán aparece como "Iman", entre los efectos.
 
+ACTIVAR
+1. Copiá tu clave: está en la página de tu compra y en el recibo que te llegó por mail.
+2. Abrí Imán. En la ventana "Activá Imán", tocá Pegar y después Activar.
+Necesitás internet solo esa vez. Después funciona sin conexión y no la vuelve a pedir en ese equipo.
+Una clave sirve para 3 equipos. Si cambiás de computadora, se usa otro lugar. Si llegás al límite, escribí al mail de contacto que figura en tu recibo para liberarla.
+Sin activar, el audio pasa sin cambios y los controles no aparecen.
+
 EMPEZAR
 1. Poné Imán en la pista de la voz, el bajo o el instrumento solista.
 2. Abajo a la izquierda, elegí qué sigue: Voz, Bajo y 808, o Instrumento.
