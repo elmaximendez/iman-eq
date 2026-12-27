@@ -6,7 +6,7 @@
 class Metal : public juce::OpenGLRenderer {
 public:
     static constexpr int kPts = 768, kRows = 9;
-    struct Frame { std::array<float, kPts * kRows> curve {}; juce::Image note; bool noteChanged = false; float noteAlpha = 1, time = 0, floor = .2f; juce::Rectangle<float> noteArea; };
+    struct Frame { std::array<float, kPts * kRows> curve {}; juce::Image note; bool noteChanged = false; float noteAlpha = 1, time = 0, floor = .2f, grid = 1; juce::Rectangle<float> noteArea; };
     juce::OpenGLContext context;
     std::atomic<bool> ready { false };
     Frame next; juce::CriticalSection lock;

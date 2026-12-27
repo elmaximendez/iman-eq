@@ -8,7 +8,7 @@ include(FetchContent)
 FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE GIT_TAG 8.0.18-security GIT_SHALLOW ON)
 FetchContent_MakeAvailable(JUCE)
 
-juce_add_binary_data(ImanDatos NAMESPACE datos SOURCES fuentes/ArchivoTitulo.ttf fuentes/ArchivoTexto.ttf)
+juce_add_binary_data(ImanDatos NAMESPACE datos SOURCES fuentes/ArchivoTitulo.ttf fuentes/ArchivoTexto.ttf fuentes/ArchivoNumero.ttf)
 juce_add_plugin(Iman
     PRODUCT_NAME "Iman" COMPANY_NAME "Phone Studio" BUNDLE_ID com.phonestudio.iman
     PLUGIN_MANUFACTURER_CODE Phne PLUGIN_CODE Iman

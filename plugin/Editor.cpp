@@ -8,6 +8,7 @@ static const Colour ink(0xff17100f), cream(0xfff6e9e2), red(0xffe5402a), dim(0xf
 Look::Look() {
     title = Typeface::createSystemTypefaceFor(datos::ArchivoTitulo_ttf, datos::ArchivoTitulo_ttfSize);
     text = Typeface::createSystemTypefaceFor(datos::ArchivoTexto_ttf, datos::ArchivoTexto_ttfSize);
+    digits = Typeface::createSystemTypefaceFor(datos::ArchivoNumero_ttf, datos::ArchivoNumero_ttfSize);
     setColour(ComboBox::textColourId, cream); setColour(TextEditor::backgroundColourId, cream); setColour(TextEditor::textColourId, ink);
     setColour(TextEditor::highlightColourId, red.withAlpha(.4f)); setColour(TextEditor::highlightedTextColourId, ink); setColour(TextEditor::outlineColourId, Colours::transparentBlack); setColour(TextEditor::focusedOutlineColourId, Colours::transparentBlack);
     setColour(CaretComponent::caretColourId, ink); setColour(PopupMenu::textColourId, cream);
@@ -43,50 +44,41 @@ void Look::drawButtonText(Graphics& g, TextButton& b, bool, bool) {
 void Look::drawTooltip(Graphics& g, const String& t, int w, int h) { g.fillAll(cream); g.setColour(ink); g.setFont(body(14)); g.drawFittedText(t, 6, 0, w - 12, h, Justification::centred, 4, 1.f); }
 
 //==============================================================================
-// Esfera de vidrio con metal líquido: el nivel es el valor. Refleja las mismas luces que el metal grande.
+// Perilla: el número es el imán. Arriba, un abanico de limaduras que se levantan hacia el valor.
 static float ss(float a, float b, float x) { const float t = jlimit(0.f, 1.f, (x - a) / (b - a)); return t * t * (3 - 2 * t); }
-struct Rgb { float r, g, b; void add(float R, float G, float B, float k) { r += R * k; g += G * k; b += B * k; } void mix(const Rgb& o, float a) { r += (o.r - r) * a; g += (o.g - g) * a; b += (o.b - b) * a; } };
-static void renderOrb(Image& im, int n, float v, float tilt, float swirl) {
-    if (im.getWidth() != n) im = Image(Image::ARGB, n, n, true);
-    Image::BitmapData d(im, Image::BitmapData::writeOnly); const float c = (float) n * .5f;
-    const bool any = v > .001f; const float lv = .82f - 1.64f * v, hw = std::sqrt(jmax(.0004f, 1 - lv * lv)), sq = .20f * hw, open = 1 - ss(.94f, 1.f, v); // la superficie se ve apenas desde arriba
-    for (int py = 0; py < n; ++py) for (int px = 0; px < n; ++px) {
-        const float x = ((float) px + .5f - c) / c, y = ((float) py + .5f - c) / c, r2 = x * x + y * y; if (r2 >= 1) { d.setPixelColour(px, py, Colours::transparentBlack); continue; }
-        const float r = std::sqrt(r2), z = std::sqrt(1 - r2), up = jmax(0.f, -y), dn = jmax(0.f, y), rim = std::pow(1 - z, 2.6f);
-        Rgb k { .05f, .036f, .036f }; k.add(.75f, .62f, .58f, rim * (.3f + .7f * up)); k.add(.9f, .22f, .12f, rim * dn * .6f); // vidrio
-        if (any) {
-            const float yy = y - lv - tilt * x, e = (x / hw) * (x / hw), arc = std::sqrt(jmax(0.f, 1 - e)), disc = arc * sq, front = yy - disc, a = jlimit(0.f, 1.f, front * c + .5f), top = jlimit(0.f, 1.f, (disc - std::abs(yy)) * c + .5f) * (e < 1 ? 1.f : 0.f);
-            const float u = x * .878f + y * .479f, w = -x * .479f + y * .878f, s = std::sin(2.1f * w + 1.15f * std::sin(1.9f * u + swirl + v * 5) + .9f * z + swirl * .7f + v * 3);
-            const float lum = .10f + .86f * ss(.05f, .75f, s) + .28f * ss(.45f, .95f, -s), vein = .85f * (1 - ss(-.12f, .12f, std::abs(s + .18f) - .10f)); // cromo y veta roja
-            Rgb m { lum, lum * .94f, lum * .91f }; m.mix({ .86f, .20f, .11f }, vein); const float f = 1 - .62f * std::pow(r, 5.f); m.r *= f; m.g *= f; m.b *= f; m.add(1, .9f, .86f, ss(.88f, .97f, r) * dn * .5f); k.mix(m, a);
-            const float t = jlimit(.12f, 1.f, .52f - .40f * x / hw + .25f * yy / sq); k.mix({ t, t * .95f, t * .93f }, top * open); k.add(1, .96f, .94f, std::exp(-front * front * 256) * .55f * jmin(1.f, arc * 2.5f) * open);
-        }
-        k.add(1, 1, 1, ss(.78f, .85f, r) * (1 - ss(.90f, .95f, r)) * ss(.45f, .95f, -y * .85f - x * .5f) * .8f);
-        d.setPixelColour(px, py, Colour::fromFloatRGBA(jmin(1.f, k.r), jmin(1.f, k.g), jmin(1.f, k.b), jlimit(0.f, 1.f, (1 - r) * c)));
-    }
-}
+
 Knob::Knob(const String& name, const Look& l) : Slider(RotaryHorizontalVerticalDrag, NoTextBox), look(l) {
     setName(name); setTitle(name); setRotaryParameters(MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true); setMouseDragSensitivity(220); setWantsKeyboardFocus(true);
 }
 void Knob::paint(Graphics& g) {
-    const float al = isEnabled() ? 1.f : .28f; auto r = getLocalBounds(); g.setFont(look.body(14)); g.setColour(dim.withMultipliedAlpha(al)); g.drawText(getName(), r.removeFromTop(18), Justification::centred);
-    g.setColour(cream.withMultipliedAlpha(al)); if (box == nullptr) g.drawText(isEnabled() ? getTextFromValue(getValue()) : tx("–"), valueArea(), Justification::centred); r.removeFromBottom(18);
-    const float s = (float) jmin(r.getWidth(), r.getHeight()) - 4; const auto k = r.toFloat().withSizeKeepingCentre(s, s); const auto c = k.getCentre();
-    const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f, a = a0 + (float) valueToProportionOfLength(getValue()) * (a1 - a0), rad = s * .5f - 5;
-    // el líquido se mueve con el giro y se calma solo
-    const double t = Time::getMillisecondCounterHiRes(); const float dt = jlimit(.001f, .05f, (float) (t - last) * .001f), target = isEnabled() ? (float) valueToProportionOfLength(getValue()) : 0.f; last = t;
-    if (shown < 0) shown = target; const float before = shown; shown += (target - shown) * (1 - std::exp(-dt * 16)); if (std::abs(target - shown) < .0005f) shown = target;
-    speed += ((shown - before) * 26 - tilt * 190 * dt) - speed * 5.5f * dt; tilt = jlimit(-.45f, .45f, tilt + speed * dt * 6); if (std::abs(tilt) + std::abs(speed) < .002f) tilt = speed = 0;
-    // órbita: fina, con el tramo recorrido encendido y una perla de metal en la posición
-    const bool hot = isEnabled() && (isMouseOverOrDragging() || hasKeyboardFocus(true)); Path tr; tr.addCentredArc(c.x, c.y, rad, rad, 0, a0, a1, true); g.setColour(cream.withAlpha((hot ? .34f : .16f) * al)); g.strokePath(tr, PathStrokeType(1.2f));
-    if (isEnabled()) { const float from = bipolar ? (a0 + a1) * .5f : a0; Path v; v.addCentredArc(c.x, c.y, rad, rad, 0, from, a, true); g.setColour(red.withAlpha(.22f)); g.strokePath(v, PathStrokeType(6, PathStrokeType::curved, PathStrokeType::rounded)); g.setColour(Colour(0xffff6a4d)); g.strokePath(v, PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded)); }
-    const auto orb = k.reduced(s * .125f); const int px = jmax(8, roundToInt(orb.getWidth() * 2)); if (px != chrome.getWidth() || std::abs(drawn - shown) > .0008f || std::abs(drawnTilt - tilt) > .002f) { renderOrb(chrome, px, shown, tilt, tilt * 3); drawn = shown; drawnTilt = tilt; }
-    g.setOpacity(al); g.setImageResamplingQuality(Graphics::highResamplingQuality); g.drawImage(chrome, orb);
-    if (isEnabled()) { const auto b = c.getPointOnCircumference(rad, a); const float q = hot ? 5.2f : 4.4f; g.setColour(red.withAlpha(.35f)); g.fillEllipse(Rectangle<float>(q * 3.4f, q * 3.4f).withCentre(b)); g.setGradientFill(ColourGradient(Colours::white, b.x - q * .5f, b.y - q * .7f, Colour(0xff8d7a74), b.x + q * .6f, b.y + q, false)); g.fillEllipse(Rectangle<float>(q * 2, q * 2).withCentre(b)); }
+    const bool on = isEnabled(), hot = on && (isMouseOverOrDragging() || hasKeyboardFocus(true)); const float al = on ? 1.f : .32f, W = (float) getWidth();
+    g.setFont(look.body(14)); g.setColour((hot ? cream : dim).withMultipliedAlpha(al)); g.drawText(getName(), getLocalBounds().removeFromTop(18), Justification::centred);
+    // las limaduras persiguen el valor, se pasan un poco y se calman
+    const double t = Time::getMillisecondCounterHiRes(); const float dt = jlimit(.001f, .05f, (float) (t - last) * .001f), target = (float) valueToProportionOfLength(getValue()); last = t;
+    if (shown < 0) shown = target; const int steps = 1 + (int) (dt / .008f); const float h = dt / (float) steps;
+    for (int i = 0; i < steps; ++i) { speed += ((target - shown) * 420 - speed * 26) * h; shown += speed * h; }
+    if (std::abs(target - shown) < .0006f && std::abs(speed) < .01f) { shown = target; speed = 0; }
+    const float at = jlimit(0.f, 1.f, shown), r0 = 21; const Point<float> c(W * .5f, 71); constexpr int n = 31; const float a0 = MathConstants<float>::pi * -.46f, span = MathConstants<float>::pi * .92f;
+    const float reach = 12 * (1 - .35f * ss(.3f, .5f, std::abs(at - .5f)));
+    for (int i = 0; i < n; ++i) {
+        const float u = (float) i / (float) (n - 1), df = u - at, near = on ? std::exp(-df * df * 150) : 0.f, a = a0 + span * u, lean = on ? jlimit(-.3f, .3f, df * 2.2f) * std::exp(-df * df * 40) : 0.f;
+        const bool lit = on && (bipolar ? (u - .5f) * (u - at) <= 0 : u <= at); const auto p = c.getPointOnCircumference(r0, a);
+        g.setColour(near > .3f ? cream : lit ? Colour(0xffff5a3d) : Colour(hot ? 0xff8b726a : 0xff6d5750).withMultipliedAlpha(al));
+        Path l; l.startNewSubPath(p); l.lineTo(p.getPointOnCircumference(5 + reach * near, a + lean)); g.strokePath(l, PathStrokeType(1.25f + .35f * near, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    if (!on || box != nullptr) return;
+    // número fino y unidad chica, centrados juntos sobre la misma línea de base
+    const auto [num, unit] = parts(); const auto fn = look.number(20), fu = look.body(12); const float wu = GlyphArrangement::getStringWidth(fu, unit), wn = GlyphArrangement::getStringWidth(fn, num), sx = jmin(1.f, (W - 6 - wu) / wn), x = (W - wn * sx - 3 - wu) * .5f, base = 99;
+    GlyphArrangement ga; ga.addLineOfText(fn, num, 0, 0); g.setColour(hot ? Colours::white : cream); ga.draw(g, AffineTransform::scale(sx, 1).translated(x, base));
+    g.setFont(fu); g.setColour(dim); g.drawSingleLineText(unit, roundToInt(x + wn * sx + 3), (int) base);
 }
-void Knob::mouseDown(const MouseEvent& e) {
-    if (!valueArea().contains(e.getPosition()) || !isEnabled()) { Slider::mouseDown(e); return; }
-    box = std::make_unique<TextEditor>(); addAndMakeVisible(*box); box->setBounds(valueArea()); box->setJustification(Justification::centred); box->setFont(look.body(14)); box->setIndents(2, 0);
+std::pair<String, String> Knob::parts() {
+    const auto s = getTextFromValue(getValue()); const auto num = s.retainCharacters("0123456789,.+-" + tx("−")); return { num, s.removeCharacters("0123456789,.+-" + tx("−")).trim() };
+}
+// Arrastrar en cualquier parte mueve el valor; un clic sin arrastrar sobre el número permite escribirlo.
+void Knob::mouseUp(const MouseEvent& e) {
+    Slider::mouseUp(e); if (!isEnabled() || e.mouseWasDraggedSinceMouseDown() || e.mods.isAnyModifierKeyDown() || e.mods.isPopupMenu() || !valueArea().contains(e.getPosition())) return;
+    box = std::make_unique<TextEditor>(); addAndMakeVisible(*box); box->setBounds(valueArea().withHeight(26)); box->setJustification(Justification::centred); box->setFont(look.body(16)); box->setIndents(2, 0);
     box->setText(getTextFromValue(getValue()).retainCharacters("0123456789,.-" + tx("−") + "k"), false); box->selectAll(); box->grabKeyboardFocus(); repaint();
     auto close = [this](bool ok) { if (box == nullptr) return; auto b = std::move(box); if (ok) setValue(getValueFromText(b->getText().replace(tx("−"), "-").replaceCharacter(',', '.')), sendNotificationSync); repaint(); MessageManager::callAsync([k = std::shared_ptr<TextEditor>(std::move(b))] {}); };
     box->onReturnKey = [close] { close(true); }; box->onEscapeKey = [close] { close(false); }; box->onFocusLost = [close] { close(true); };
@@ -204,7 +196,7 @@ void ImanEditor::tick() {
     noteAlpha += ((voiced ? 1.f : .4f) - noteAlpha) * .15f; if (f0 > 0) { const auto n = noteOf(f0); if (n != noteName) { noteName = n; drawNote(); } }
     {
         const ScopedLock l(metal.lock); auto& f = metal.next; f.time = (float) std::fmod((ms - t0) * .001, 6000.); f.floor = 1 - panelTop() / H; f.noteAlpha = melody ? 0.f : noteAlpha;
-        const float pool = 1 - (panelTop() + 2) / H; morph += ((melody ? 1.f : 0.f) - morph) * .14f; // en Melodía el metal baja hasta el borde del panel
+        const float pool = 1 - (panelTop() + 2) / H; morph += ((melody ? 1.f : 0.f) - morph) * .14f; f.grid = 1 - morph; // en Melodía el metal baja hasta el borde del panel
         auto blur = [](const float* in, float* o, float sigma) { const int n = jmax(1, (int) (sigma * 2.6f)); std::vector<float> w((size_t) n + 1); float t = 0; for (int j = 0; j <= n; ++j) { w[(size_t) j] = std::exp(-(float) (j * j) / (2 * sigma * sigma)); t += w[(size_t) j] * (j ? 2.f : 1.f); }
             for (int k = 0; k < Metal::kPts; ++k) { float s = in[k] * w[0]; for (int j = 1; j <= n; ++j) s += (in[jmax(0, k - j)] + in[jmin(Metal::kPts - 1, k + j)]) * w[(size_t) j]; o[k] = s / t; } };
         std::array<float, Metal::kPts> breath; blur(raw.data(), breath.data(), 8);

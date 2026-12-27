@@ -4,7 +4,7 @@ using namespace juce; using namespace juce::gl;
 static const char* vert = R"(#version 150
 void main(){vec2 v=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(v,0.,1.);})";
 static const char* frag = R"(#version 150
-uniform sampler2D c;uniform sampler2D nt;uniform vec2 R;uniform float T;uniform float NA;uniform vec4 NR;uniform float FL;out vec4 o;
+uniform sampler2D c;uniform sampler2D nt;uniform vec2 R;uniform float T;uniform float NA;uniform vec4 NR;uniform float FL;uniform float GA;uniform float SC;out vec4 o;
 const int N=768;float A;
 float P(float i,int r){return texelFetch(c,ivec2(clamp(int(i),0,N-1),r),0).r;}
 // Fila 0: silueta. Filas 1 a 8: la misma curva cada vez más suave, para el relieve de abajo.
@@ -23,12 +23,17 @@ vec3 env(vec3 r){float y=r.y,x=r.x;vec3 k=mix(vec3(.018,.012,.014),vec3(.16,.10,
  k+=vec3(.46,.41,.43)*smoothstep(-.22,-.42,y)*(1.-smoothstep(-.5,-.85,y))*.55;
  k+=vec3(.78,.25,.15)*smoothstep(.34,.55,x)*(1.-smoothstep(.6,.95,x))*.42;
  k+=vec3(.6,.55,.57)*smoothstep(-.32,-.5,x)*(1.-smoothstep(-.55,-.9,x))*.42;return k;}
+// Líneas de frecuencia en escala logarítmica (1, 2, 3... de cada década), con 100, 1 k y 10 k un poco más marcadas.
+float grid(){float f=22.*pow(20000./22.,gl_FragCoord.x/R.x),e=pow(10.,floor(log(f)/log(10.))),m=max(1.,floor(f/e+.5));
+ float d=abs(log(f/(m*e)))/log(20000./22.)*R.x/SC;float top=(R.y-gl_FragCoord.y)/SC;
+ return (1.-smoothstep(.35,1.05,d))*(m<1.5||m>9.5?.17:.08)*smoothstep(50.,120.,top);}
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 void main(){A=R.x/R.y;vec2 p=gl_FragCoord.xy/R.y;float px=1./R.y;
  // fondo: rojo con luz arriba y la nota impresa detrás del metal
  vec3 bg=mix(vec3(.86,.215,.135),vec3(.925,.285,.19),smoothstep(.35,1.,p.y));
  float d=H(p.x)-p.y;
  bg*=1.-.16*exp(-max(-d,0.)*16.);
+ bg*=1.-grid()*GA;
  vec2 nu=(gl_FragCoord.xy/R-NR.xy)/NR.zw;if(all(greaterThan(nu,vec2(0.)))&&all(lessThan(nu,vec2(1.))))bg=mix(bg,vec3(.665,.135,.075),texture(nt,nu).a*NA);
  float sl=(H(p.x+.0015*A)-H(p.x-.0015*A))/(.003*A);float a=smoothstep(-px,px,d/sqrt(1.+sl*sl));
  vec3 k=vec3(0.);
@@ -61,7 +66,7 @@ void Metal::renderOpenGL() {
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, kPts, kRows, 0, GL_RED, GL_FLOAT, now.curve.data());
     program->use(); program->setUniform("c", 0); program->setUniform("nt", 1);
-    program->setUniform("R", (float) w, (float) h); program->setUniform("T", now.time); program->setUniform("FL", now.floor);
+    program->setUniform("R", (float) w, (float) h); program->setUniform("T", now.time); program->setUniform("FL", now.floor); program->setUniform("GA", now.grid); program->setUniform("SC", (float) s);
     program->setUniform("NA", note.getTextureID() != 0 ? now.noteAlpha : 0.f);
     const auto& a = now.noteArea; program->setUniform("NR", a.getX() / (float) width, 1.f - a.getBottom() / (float) height, jmax(1.f, a.getWidth()) / (float) width, jmax(1.f, a.getHeight()) / (float) height);
     context.extensions.glBindVertexArray(vao); glDrawArrays(GL_TRIANGLES, 0, 3); context.extensions.glBindVertexArray(0);

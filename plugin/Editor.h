@@ -6,9 +6,10 @@
 
 struct Look : juce::LookAndFeel_V4 {
     Look();
-    juce::Typeface::Ptr title, text;
+    juce::Typeface::Ptr title, text, digits;
     juce::Font big(float h) const { return juce::Font(juce::FontOptions(title).withHeight(h)); }
     juce::Font body(float h) const { return juce::Font(juce::FontOptions(text).withHeight(h)); }
+    juce::Font number(float h) const { return juce::Font(juce::FontOptions(digits).withPointHeight(h)); }
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font&) override { return text; }
     juce::Font getComboBoxFont(juce::ComboBox&) override { return body(15); }
     juce::Font getPopupMenuFont() override { return body(16); }
@@ -22,16 +23,17 @@ struct Look : juce::LookAndFeel_V4 {
     void drawTooltip(juce::Graphics&, const juce::String&, int, int) override;
 };
 
-// Esfera de metal líquido. Tocar el número permite escribirlo.
+// Limaduras y número. Tocar el número permite escribirlo.
 class Knob : public juce::Slider {
 public:
     Knob(const juce::String& name, const Look&);
     void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
     bool bipolar = false;
 private:
-    juce::Rectangle<int> valueArea() const { return getLocalBounds().removeFromBottom(18); }
-    const Look& look; juce::Image chrome; double last = 0; float shown = -1, tilt = 0, speed = 0, drawn = -1, drawnTilt = 0; std::unique_ptr<juce::TextEditor> box;
+    juce::Rectangle<int> valueArea() const { return getLocalBounds().withTrimmedTop(80); }
+    std::pair<juce::String, juce::String> parts(); // número y unidad
+    const Look& look; double last = 0; float shown = -1, speed = 0; std::unique_ptr<juce::TextEditor> box;
 };
 
 class ImanEditor;
